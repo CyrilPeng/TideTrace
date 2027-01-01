@@ -63,4 +63,4 @@ An independent project by [CyrilPeng](https://github.com/CyrilPeng)
 
 客户端选定 [GNU GPL 第 3 版](https://www.gnu.org/licenses/gpl-3.0.html)（`GPL-3.0-only`）。分发受该许可约束的衍生客户端需遵守其条款并提供对应源码。第三方可独立实现公开协议。品牌、报道、配图及第三方内容仍受各自授权约束。各仓库的许可范围以对应仓库说明为准。
 
-[变更记录](CHANGELOG.md)
+[开发进度](docs/PROGRESS.md) · [协作约定](AGENTS.md) · [架构决策](docs/adr/0001-baseline.md) · [变更记录](CHANGELOG.md)
