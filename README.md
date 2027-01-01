@@ -12,7 +12,9 @@ An independent project by [CyrilPeng](https://github.com/CyrilPeng)
 
 项目处于设计阶段，尚无可运行客户端、安装包或线上服务。本仓库是潮迹客户端、公开读取协议与开发者文档的主仓库。首次提交只包含本轮设计文档和可离线查看的交互样刊。
 
-已确认第 01–12 项、四仓库分工、[公开域名体系](docs/15-distribution.md)和[客户端分发策略](docs/14-platforms.md)。主域名将另行购买，文档中的 `tidetrace.example` 仅作示例。首版交付范围留到第 14 项评审。
+已确认第 01–12 项、四仓库分工、[公开域名体系](docs/15-distribution.md)和[客户端分发策略](docs/14-platforms.md)。主域名将另行购买，文档中的 `tidetrace.example` 仅作示例。
+
+**第 14.1 项已确认：[v1.0 完整生态首发](docs/01-product.md)。** 福利雷达 Web 与五端 App 一同推广。首版包含事件阅读与提醒、开放订阅与 WebDAV、自建接入、双路线扩展源、开发者工具、官方插件市场和 AI 插件开发助手。首发前分阶段验证，不提前发布精简版。[联合验收](docs/06-delivery.md)与开发次序分开，具体实施安排仍在评审。
 
 **读者从官网开始**：计划由官网提供试读、下载、安装帮助和版本更新，应用商店逐步接入。**开发者从 GitHub 开始**：在此参与开源协作、查阅[公开协议](docs/04-protocol.md)和[第三方源开发规划](docs/07-plugin-ecosystem.md)。官方不分发第三方源。
 
