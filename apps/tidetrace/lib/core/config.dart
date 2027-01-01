@@ -1,0 +1,55 @@
+import 'values.dart';
+
+Uri serverOrigin(String raw, {bool local = false}) {
+  final address = requireWeb(raw.trim(), local: local);
+  if (address.hasFragment ||
+      address.hasQuery ||
+      (address.path.isNotEmpty && address.path != '/')) {
+    throw const FormatException('请仅填写服务的协议、域名与端口');
+  }
+  return Uri.parse(address.origin);
+}
+
+class ReaderConfig {
+  const ReaderConfig({this.api, this.site, this.feedback, this.market});
+  final Uri? api;
+  final Uri? site;
+  final Uri? feedback;
+  final Uri? market;
+
+  bool get sample => api == null;
+  Uri get readingOrigin => api ?? Uri.parse('https://api.tidetrace.example');
+
+  factory ReaderConfig.environment() {
+    Uri? optional(String value) => value.isEmpty ? null : serverOrigin(value);
+    return ReaderConfig(
+      api: optional(const String.fromEnvironment('TIDETRACE_API')),
+      site: optional(const String.fromEnvironment('TIDETRACE_SITE')),
+      feedback: optional(const String.fromEnvironment('TIDETRACE_FEEDBACK')),
+      market: optional(const String.fromEnvironment('TIDETRACE_MARKET')),
+    );
+  }
+
+  String? linkedItem(Uri link) {
+    if (link.userInfo.isNotEmpty ||
+        link.hasQuery ||
+        link.hasFragment ||
+        link.authority.contains('@')) {
+      return null;
+    }
+    final custom = link.scheme == 'tidetrace' && !link.hasPort;
+    if (!custom && (link.scheme != 'https' || link.origin != site?.origin)) {
+      return null;
+    }
+    final parts = [if (custom) link.host, ...link.pathSegments];
+    if (parts.length != 2 ||
+        !const {'deals', 'article', 'event'}.contains(parts.first)) {
+      return null;
+    }
+    try {
+      return identifier(parts.last);
+    } on FormatException {
+      return null;
+    }
+  }
+}

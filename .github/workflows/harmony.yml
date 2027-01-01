@@ -1,0 +1,102 @@
+name: Harmony
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  sample:
+    name: Experimental sample HAP (unsigned)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      PUB_HOSTED_URL: https://pub.dev
+      FLUTTER_GIT_URL: https://gitcode.com/CPF-Flutter/flutter_flutter.git
+      FLUTTER_OHOS_STORAGE_BASE_URL: https://flutter-ohos.obs.cn-south-1.myhuaweicloud.com
+      OH_TAG: 3.41.9+ohos-1.0.2
+      OH_REVISION: 62357a93d653bf844f730bb1f4b7cc9e2139d14e
+      CLI_VERSION: 26.0.0.851
+      CLI_SHA256: ab604bd92721d5cbcafd154e6461d46b9f1b105e7b89eab04a9d046681198082
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Verify and install API 26 command line tools
+        working-directory: ${{ runner.temp }}
+        run: |
+          base="https://github.com/zhongdaiqi/command-line-tools-for-hmos/releases/download/clt-$CLI_VERSION"
+          archive="$base/commandline-tools-linux-x64-$CLI_VERSION"
+          curl -fsSL --retry 3 --retry-all-errors "$archive.part_aa" -o cli.zip
+          curl -fsSL --retry 3 --retry-all-errors "$archive.part_ab" -o cli.tail
+          cat cli.tail >> cli.zip
+          echo "$CLI_SHA256  cli.zip" | sha256sum --check
+          7z x cli.zip -bso0 -bsp0 -y
+          cli="$RUNNER_TEMP/command-line-tools"
+          sdk="$cli/sdk/default/openharmony"
+          jq -e '(.apiVersion | tostring) == "26" and .version == "26.0.0.105"' \
+            "$sdk/native/oh-uni-package.json"
+          echo "DEVECO_SDK_HOME=$cli/sdk" >> "$GITHUB_ENV"
+          echo "HOS_SDK_HOME=$cli/sdk" >> "$GITHUB_ENV"
+          echo "NODE_HOME=$cli/tool/node" >> "$GITHUB_ENV"
+          printf '%s\n' "$cli/bin" "$cli/ohpm/bin" "$cli/hvigor/bin" \
+            "$cli/tool/node/bin" "$sdk/toolchains" >> "$GITHUB_PATH"
+
+      - name: Pin independent Flutter OH checkout
+        run: |
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          sdk="$RUNNER_TEMP/flutter-oh"
+          git clone --branch "$OH_TAG" --depth 1 --sparse --filter=blob:none "$FLUTTER_GIT_URL" "$sdk"
+          test "$(git -C "$sdk" rev-parse HEAD)" = "$OH_REVISION"
+          git -C "$sdk" sparse-checkout set bin packages dev examples
+          echo "$sdk/bin" >> "$GITHUB_PATH"
+          echo "PUB_CACHE=$RUNNER_TEMP/pub-oh" >> "$GITHUB_ENV"
+          node --version
+          ohpm --version
+          hvigorw --version
+      - name: Prepare sample outside the Dart workspace
+        working-directory: ${{ runner.temp }}
+        run: |
+          flutter --version
+          flutter precache --ohos
+          flutter create --no-pub --empty --platforms=ohos --org dev.cyrilpeng.lab --project-name tidetrace sample
+          cd sample
+          sed -i 's/"compatibleSdkVersion": "5.0.5(17)"/"compatibleSdkVersion": "26.0.0"/' ohos/build-profile.json5
+          grep -F '"compatibleSdkVersion": "26.0.0"' ohos/build-profile.json5
+          sed -i -e 's/"versionCode": 1000000/"versionCode": 1/' \
+            -e 's/"versionName": "1.0.0"/"versionName": "0.1.0"/' ohos/AppScope/app.json5
+          cp "$GITHUB_WORKSPACE/tools/ci/harmony_main.dart" lib/main.dart
+          mkdir -p assets/sample
+          cp "$GITHUB_WORKSPACE/apps/tidetrace/assets/sample/edition.json" assets/sample/
+          cat > pubspec.yaml <<'YAML'
+          name: tidetrace
+          version: 0.1.0+1
+          environment:
+            sdk: ^3.11.0
+          dependencies:
+            flutter:
+              sdk: flutter
+          flutter:
+            uses-material-design: true
+            assets:
+              - assets/sample/edition.json
+          YAML
+          flutter pub get
+      - name: Build unsigned sample
+        working-directory: ${{ runner.temp }}/sample
+        run: flutter build hap --release --target-platform ohos-arm64 --no-codesign --no-pub
+      - name: Verify HAP contents and record toolchain
+        run: python3 tools/ci/artifacts.py harmony
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: harmony-sample-unsigned-${{ github.sha }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/tidetrace-artifact/
+          if-no-files-found: error
+          retention-days: 7
+          compression-level: 0

@@ -10,13 +10,22 @@ An independent project by [CyrilPeng](https://github.com/CyrilPeng)
 
 ## 当前进度
 
-项目处于设计阶段，尚无可运行客户端、安装包或线上服务。本仓库是潮迹客户端、公开读取协议与开发者文档的主仓库。首次提交只包含本轮设计文档和可离线查看的交互样刊。
+当前已有可运行的 Flutter 合成样刊候选工程、受限脚本运行时、Source SDK、Plugin SDK 和五端构建工作流。默认样刊完全离线，不等同于正式内容服务、公开安装包或生产验收。本仓库是潮迹客户端、公开读取协议与开发者文档的主仓库。
 
 已确认第 01–12 项、四仓库分工、[公开域名体系](docs/15-distribution.md)和[客户端分发策略](docs/14-platforms.md)。主域名将另行购买，文档中的 `tidetrace.example` 仅作示例。
 
 **第 14.1 项已确认：[v1.0 完整生态首发](docs/01-product.md)。** 福利雷达 Web 与五端 App 一同推广。首版包含事件阅读与提醒、开放订阅与 WebDAV、自建接入、双路线扩展源、开发者工具、官方插件市场和 AI 插件开发助手。首发前分阶段验证，不提前发布精简版。
 
-**第 14.2 项已确认：[架构先行、分阶段并行](docs/06-delivery.md)。** M0–M5 是内部阶段，路线已确定，下一步是 M0 技术验证。先用同一组合成样例核对跨仓契约和平台限制，不依赖已上线的官网或服务端。
+**第 14.2 项已确认：[架构先行、分阶段并行](docs/06-delivery.md)。** M0–M4 已完成本地候选实现与合成场景验证，M5 联合验收正在进行。五端与鸿蒙构建以 GitHub Actions 的实际记录为准，真机、签名、正式域名和公开发布尚未完成。
+
+## 工程入口
+
+- `apps/tidetrace`：Flutter 客户端。包含官方频道、事件阅读、福利关注、RSS/Atom/OPML、本地检索、WebDAV 与备份、五套主题、第三方源、插件市场及 AI 工坊。
+- `packages/tidetrace_runtime`：具备语法白名单、资源预算、超时和单任务取消的受限 JavaScript 子集。
+- `contracts/v1`：跨仓共享的合成样刊、Schema、正常与异常重放材料。
+- [客户端验证](docs/client.md)、[Source SDK](docs/source-sdk.md)、[Plugin SDK](docs/plugin-sdk.md)、[同步与备份](docs/sync.md)和[持续构建](docs/ci.md)。
+
+本地验证不重打包：根目录执行 `flutter pub get --enforce-lockfile`，再按[客户端验证](docs/client.md)运行分析、测试和仓库检查。公开安装制品只由 [Native 工作流](.github/workflows/native.yml)从提交构建；鸿蒙样例使用独立的 [Harmony 工作流](.github/workflows/harmony.yml)。
 
 **读者从官网开始**：计划由官网提供试读、下载、安装帮助和版本更新，应用商店逐步接入。**开发者从 GitHub 开始**：在此参与开源协作、查阅[公开协议](docs/04-protocol.md)和[第三方源开发规划](docs/07-plugin-ecosystem.md)。官方不分发第三方源。
 

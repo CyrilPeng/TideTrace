@@ -1,0 +1,21 @@
+{
+  "@@locale": "zh",
+  "title": "潮迹",
+  "home": "首页",
+  "subscriptions": "订阅",
+  "benefits": "福利",
+  "discover": "发现",
+  "library": "我的",
+  "search": "搜索",
+  "history": "历史记录",
+  "messages": "消息中心",
+  "saved": "收藏",
+  "later": "稍后读",
+  "settings": "设置",
+  "appearance": "外观与排版",
+  "tryAgain": "重试",
+  "cancel": "取消",
+  "confirm": "确认",
+  "update": "刷新",
+  "source": "查看出处"
+}

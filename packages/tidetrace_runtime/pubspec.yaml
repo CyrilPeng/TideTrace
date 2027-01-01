@@ -1,0 +1,11 @@
+name: tidetrace_runtime
+description: Bounded, data-only script runtime for TideTrace extensions.
+publish_to: none
+version: 1.0.0
+resolution: workspace
+
+environment:
+  sdk: ^3.11.0
+
+dev_dependencies:
+  test: ^1.26.0

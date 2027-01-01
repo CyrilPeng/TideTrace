@@ -1,0 +1,19 @@
+name: tidetrace_workspace
+publish_to: none
+environment:
+  sdk: ^3.11.0
+workspace:
+  - apps/tidetrace
+  - packages/tidetrace_runtime
+
+dev_dependencies:
+  melos: ^7.4.0
+
+melos:
+  scripts:
+    analyze:
+      run: dart analyze --fatal-infos
+      description: Check the whole workspace
+    test:
+      run: dart test packages/tidetrace_runtime/test && cd apps/tidetrace && flutter test
+      description: Verify the script runtime and native client

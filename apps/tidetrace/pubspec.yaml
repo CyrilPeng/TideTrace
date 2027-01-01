@@ -1,0 +1,52 @@
+name: tidetrace
+description: "潮迹 · 读懂事件与追踪福利的独立阅读器"
+publish_to: 'none'
+version: 1.0.0-dev.1+1
+resolution: workspace
+
+environment:
+  sdk: ^3.11.0
+
+dependencies:
+  flutter:
+    sdk: flutter
+  flutter_localizations:
+    sdk: flutter
+  tidetrace_runtime:
+    path: ../../packages/tidetrace_runtime
+  flutter_riverpod: ^3.2.1
+  go_router: ^17.1.0
+  drift: ^2.31.0
+  sqlite3: ^3.1.4
+  intl: ^0.20.2
+  dio: ^5.9.1
+  xml: ^6.6.1
+  html: ^0.15.6
+  path: ^1.9.1
+  path_provider: ^2.1.5
+  flutter_secure_storage: ^10.0.0
+  file_selector: ^1.1.0
+  app_links: ^7.0.0
+  url_launcher: ^6.3.2
+  crypto: ^3.0.7
+  archive: ^4.0.7
+  collection: ^1.19.1
+  share_plus: ^12.0.1
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^6.0.0
+
+flutter:
+  generate: true
+  uses-material-design: true
+  assets:
+    - assets/sample/edition.json
+    - assets/market/index.json
+    - assets/market/license.txt
+    - assets/market/artifacts/demo.brief/1.0.0.json
+    - assets/market/artifacts/demo.byline/1.0.0.json
+    - assets/market/artifacts/demo.byline/1.1.0.json
+    - assets/market/artifacts/demo.dune/1.0.0.json
+    - assets/market/artifacts/demo.harbor/1.0.0.json
