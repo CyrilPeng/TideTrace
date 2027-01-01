@@ -19,8 +19,9 @@
 
 ## 原型联合验收
 
-- 代码候选 `ea39d1f` 的 [Native 工作流](https://github.com/CyrilPeng/TideTrace/actions/runs/53146485647) 五端全部通过；制品 manifest 均绑定对应完整提交，未签名与调试属性没有被描述为正式发布。
-- Windows x64 CI 制品已在本机核对 SHA256 并真实启动：进程持续响应，离线窗口标题为 `TideTrace`，检查时 TCP 连接为 0；[鸿蒙实验工作流](https://github.com/CyrilPeng/TideTrace/actions/runs/53143646152) 已生成未签名样品 HAP。
+- 最终 Native 输入提交 `139557f` 的 [Native 工作流](https://github.com/CyrilPeng/TideTrace/actions/runs/53147777457) 五端全部通过；制品 manifest 均绑定对应完整提交，未签名与调试属性没有被描述为正式发布。
+- Windows x64 CI 制品已在本机核对 SHA256 并真实启动：进程持续响应，离线窗口标题为 `TideTrace`，检查时 TCP 连接为 0；[鸿蒙实验工作流](https://github.com/CyrilPeng/TideTrace/actions/runs/53147799777) 已生成未签名样品 HAP。
+- 125% Windows DPI 实屏复核确认右侧圆角、边距、尾部图标和窗口底边完整。截图工具必须声明 DPI 感知，否则可能把 DPI 虚拟化造成的缺边误报为布局裁切。
 - 独立视觉检查覆盖三档宽度、五套主题、明暗模式和首页/事件/福利/工坊/设置，共 150 张截图，未发现可确认的视觉或交互阻塞；可重复测试位于 `apps/tidetrace/test/visual_qa_test.dart`。
 - Flutter 测试字体不能证明真实中文字形与细粒度换行；通知瞬时遮挡、大字体短行和真机字体仍需在 L01 继续检查。Web、Server、Plugins 的测试与浏览器验收分别记录在各仓 `docs/PROGRESS.md`。
 
