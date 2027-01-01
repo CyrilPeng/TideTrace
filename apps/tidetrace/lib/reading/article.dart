@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:share_plus/share_plus.dart';
 
+import '../core/analytics.dart';
 import '../core/edition.dart';
 import '../core/reader.dart';
 import '../core/values.dart';
@@ -713,14 +714,23 @@ class DealPanel extends ConsumerWidget {
         FilledButton.icon(
           onPressed: destination == null
               ? null
-              : () => openWebsite(
-                  context,
-                  destination.toString(),
-                  demo: model.isSample(story),
-                  stillValid: () => story.deal.destination(model.now()) != null,
-                  explanation:
-                      '由 ${story.publisher} 提供。${deal.payment}，${deal.renewal}。潮迹不代领、不代付，也不保证第三方资格。',
-                ),
+              : () async {
+                  await AnalyticsService(
+                    model.store,
+                    model.transport,
+                    endpoint: model.config.feedback,
+                  ).record('deal_click');
+                  if (!context.mounted) return;
+                  await openWebsite(
+                    context,
+                    destination.toString(),
+                    demo: model.isSample(story),
+                    stillValid: () =>
+                        story.deal.destination(model.now()) != null,
+                    explanation:
+                        '由 ${story.publisher} 提供。${deal.payment}，${deal.renewal}。潮迹不代领、不代付，也不保证第三方资格。',
+                  );
+                },
           icon: const Icon(Icons.open_in_new),
           label: Text(
             model.isSample(story)
@@ -760,13 +770,7 @@ class DealPanel extends ConsumerWidget {
               onSelected: following
                   ? (_) => perform(
                       context,
-                      () => model.put(
-                        'reminders',
-                        story.key,
-                        reminder
-                            ? null
-                            : {'kind': 'change', 'revision': story.revision},
-                      ),
+                      () => model.setReminder(story, !reminder),
                     )
                   : null,
               avatar: const Icon(Icons.notifications_none, size: 18),
@@ -774,6 +778,20 @@ class DealPanel extends ConsumerWidget {
             ),
           ],
         ),
+        if (reminder) ...[
+          Align(
+            alignment: Alignment.centerLeft,
+            child: TextButton.icon(
+              onPressed: () => _editQuietHours(context, model),
+              icon: const Icon(Icons.do_not_disturb_on_outlined),
+              label: Text('静默时段 ${_quietLabel(model)}'),
+            ),
+          ),
+          Text(
+            '同一修订只提醒一次；取消关注会同时取消提醒。后台频率由系统决定，打开 App 或回到前台时会补查，截止定时依赖平台能力。',
+            style: context.type.bodySmall,
+          ),
+        ],
         if (claimed)
           const Padding(
             padding: EdgeInsets.only(top: 8),
@@ -827,6 +845,39 @@ class DealPanel extends ConsumerWidget {
       ],
     ),
   );
+
+  String _quietLabel(ReaderModel model) {
+    String format(int value) =>
+        '${(value ~/ 60).toString().padLeft(2, '0')}:${(value % 60).toString().padLeft(2, '0')}';
+    final quiet = model.quietHours;
+    return quiet.start == quiet.end
+        ? '已关闭'
+        : '${format(quiet.start)}–${format(quiet.end)}';
+  }
+
+  Future<void> _editQuietHours(BuildContext context, ReaderModel model) async {
+    final quiet = model.quietHours;
+    final start = await showTimePicker(
+      context: context,
+      helpText: '静默开始；起止相同则关闭静默',
+      initialTime: TimeOfDay(hour: quiet.start ~/ 60, minute: quiet.start % 60),
+    );
+    if (start == null || !context.mounted) return;
+    final end = await showTimePicker(
+      context: context,
+      helpText: '静默结束',
+      initialTime: TimeOfDay(hour: quiet.end ~/ 60, minute: quiet.end % 60),
+    );
+    if (end == null || !context.mounted) return;
+    await perform(
+      context,
+      () => model.configure({
+        'quietStart': start.hour * 60 + start.minute,
+        'quietEnd': end.hour * 60 + end.minute,
+      }),
+      success: '静默时段已更新',
+    );
+  }
 
   Future<void> _feedback(BuildContext context, ReaderModel model) async {
     if (story.space != officialSpace || model.isSample(story)) return;

@@ -1,8 +1,14 @@
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
+import 'package:crypto/crypto.dart' as crypto;
+import 'package:dio/dio.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:tidetrace/core/network.dart';
+import 'package:tidetrace/core/store.dart';
 import 'package:tidetrace/core/values.dart';
+import 'package:tidetrace/extensions/extension_controller.dart';
 import 'package:tidetrace/extensions/plugin_sdk.dart';
 
 final indexBytes = File('assets/market/index.json').readAsBytesSync();
@@ -16,6 +22,96 @@ PluginHost market({Json? state}) => PluginHost(
   developerMode: true,
   state: state,
 );
+
+const productionId = 'candidate.citation';
+const productionEvidence = 'https://example.invalid/reviews/synthetic';
+
+List<int> productionArtifact(String version) {
+  final source = snapshot()
+      .objects('plugins')
+      .singleWhere(
+        (entry) =>
+            entry.str('artifact') == 'artifacts/demo.byline/$version.json',
+      );
+  final project = readObject(
+    File('assets/market/${source.str('artifact')}').readAsStringSync(),
+  );
+  final manifest = project.record('manifest');
+  manifest['id'] = productionId;
+  manifest['name'] = '合成引用工具';
+  manifest['author'] = '合成测试作者';
+  manifest['changes'] = '仅用于客户端生产协议测试。';
+  return encode(project);
+}
+
+List<int> productionIndex({bool withdrawn = false}) {
+  final entries = <Json>[];
+  for (final (position, version) in ['1.0.0', '1.1.0'].indexed) {
+    final bytes = productionArtifact(version);
+    final project = readObject(utf8.decode(bytes));
+    final isWithdrawn = withdrawn && version == '1.1.0';
+    final reason = isWithdrawn ? '合成撤回，不是真实市场事件。' : '合成审核，不是真实审批。';
+    final revision = position == 0 ? 2 : (withdrawn ? 5 : 4);
+    entries.add({
+      'manifest': project['manifest'],
+      'status': isWithdrawn ? 'withdrawn' : 'approved',
+      if (!isWithdrawn) 'artifact': 'artifacts/$productionId/$version.json',
+      'sha256': crypto.sha256.convert(bytes).toString(),
+      'size': bytes.length,
+      'reason': reason,
+      'review': {
+        'revision': revision,
+        'action': isWithdrawn ? 'withdrawn' : 'approved',
+        'actor': 'synthetic-reviewer',
+        'evidence': productionEvidence,
+        'sha256': crypto.sha256.convert(bytes).toString(),
+        'reason': reason,
+      },
+    });
+  }
+  return encode({
+    'schemaVersion': 1,
+    'channel': 'production',
+    'revision': withdrawn ? 5 : 4,
+    'plugins': entries,
+  });
+}
+
+PluginHost production({Json? state, bool enabled = true}) =>
+    PluginHost(platform: 'windows', productionMarket: enabled, state: state);
+
+MarketEntry productionEntry(PluginHost host, String version) => host
+    .entriesFor('production')
+    .singleWhere((entry) => entry.manifest.version == version);
+
+class MarketTransport implements Transport {
+  MarketTransport(this.index, this.artifacts);
+
+  final List<int> index;
+  final Map<String, List<int>> artifacts;
+  final requests = <Uri>[];
+
+  @override
+  Future<Download> fetch(
+    Uri address, {
+    String method = 'GET',
+    Map<String, String> headers = const {},
+    Object? body,
+    int limit = 4 * 1024 * 1024,
+    CancelToken? cancel,
+  }) async {
+    requests.add(address);
+    final bytes = address.path == '/index.json'
+        ? index
+        : artifacts[address.path.substring(1)];
+    if (bytes == null) return Download(404, Uint8List(0));
+    return Download(200, Uint8List.fromList(bytes));
+  }
+
+  @override
+  void dispose() {}
+}
+
 Matcher problem(String code) =>
     throwsA(isA<PluginProblem>().having((error) => error.code, 'code', code));
 
@@ -208,5 +304,228 @@ void main() {
     );
     restored.developerMode = true;
     expect(restored.prepareEnable(local.key).added, local.added);
+  });
+
+  test('X03 生产频道审批、权限与同名测试和本地身份完全隔离', () {
+    final host = PluginHost(
+      platform: 'windows',
+      testMarket: true,
+      productionMarket: true,
+      developerMode: true,
+    );
+    final productionData = readObject(utf8.decode(productionIndex()));
+    final testRecord = {
+      ...productionData.objects('plugins').first..remove('review'),
+    };
+    final testData = snapshot()
+      ..['revision'] = 16
+      ..['plugins'] = [testRecord];
+    host
+      ..refresh(encode(testData))
+      ..refresh(productionIndex(), channel: 'production');
+    final official = host.prepareMarket(
+      productionEntry(host, '1.0.0'),
+      productionArtifact('1.0.0'),
+    );
+    expect(official.key, 'production:$productionId');
+    expect(official.review?.evidence, productionEvidence);
+    expect(
+      () => host.install(official, confirmed: true, allow: []),
+      problem('CONSENT'),
+    );
+    confirm(host, official);
+    final testing = host.prepareMarket(
+      host.entriesFor('test').single,
+      productionArtifact('1.0.0'),
+    );
+    confirm(host, testing);
+    final local = host.importZip(official.project.toZip());
+    confirm(host, local);
+    expect(host.installed.map((item) => item.key), {
+      'production:$productionId',
+      'test:$productionId',
+      'local:$productionId',
+    });
+    host.disable(official.key);
+    expect(
+      host.share(testing.key, title: '测试', url: 'https://example.org'),
+      contains('测试'),
+    );
+    expect(host.installed.singleWhere((item) => item.local).enabled, isTrue);
+  });
+
+  test('X03 生产撤回不可复活，可回退且恢复后继续防倒退', () {
+    final host = production()
+      ..refresh(productionIndex(), channel: 'production');
+    confirm(
+      host,
+      host.prepareMarket(
+        productionEntry(host, '1.0.0'),
+        productionArtifact('1.0.0'),
+      ),
+    );
+    final upgrade = host.prepareMarket(
+      productionEntry(host, '1.1.0'),
+      productionArtifact('1.1.0'),
+    );
+    expect(upgrade.added, ['article.author']);
+    confirm(host, upgrade);
+    final oldPlan = host.prepareMarket(
+      productionEntry(host, '1.0.0'),
+      productionArtifact('1.0.0'),
+      rollback: true,
+    );
+    final withdrawn = productionIndex(withdrawn: true);
+    host.refresh(withdrawn, channel: 'production');
+    expect(host.installed.single.enabled, isFalse);
+    expect(() => confirm(host, oldPlan), problem('STALE'));
+    final restored = production(state: host.toJson());
+    expect(restored.installed.single.grants, isEmpty);
+    expect(
+      () => restored.prepareEnable('production:$productionId'),
+      problem('WITHDRAWN'),
+    );
+    expect(
+      () => restored.refresh(productionIndex(), channel: 'production'),
+      problem('STALE'),
+    );
+    final revived = readObject(utf8.decode(withdrawn));
+    revived['revision'] = 6;
+    final risky = revived
+        .objects('plugins')
+        .singleWhere(
+          (entry) => entry.record('manifest').str('version') == '1.1.0',
+        );
+    risky['status'] = 'approved';
+    risky['artifact'] = 'artifacts/$productionId/1.1.0.json';
+    risky.record('review')['action'] = 'approved';
+    expect(
+      () => restored.refresh(encode(revived), channel: 'production'),
+      problem('WITHDRAWN'),
+    );
+    restored.refresh(withdrawn, channel: 'production');
+    final rollback = restored.prepareMarket(
+      productionEntry(restored, '1.0.0'),
+      productionArtifact('1.0.0'),
+      rollback: true,
+    );
+    confirm(restored, rollback);
+    expect(restored.installed.single.enabled, isTrue);
+    final withoutProduction = production(
+      state: restored.toJson(),
+      enabled: false,
+    );
+    expect(withoutProduction.installed.single.enabled, isFalse);
+    expect(withoutProduction.toJson(), contains('productionIndex'));
+  });
+
+  test('X03 生产审核记录必填且不可换摘要、动作或静默改写', () {
+    final missing = readObject(utf8.decode(productionIndex()));
+    missing.objects('plugins').first.remove('review');
+    expect(
+      () => production().refresh(encode(missing), channel: 'production'),
+      problem('SHAPE'),
+    );
+    final wrongDigest = readObject(utf8.decode(productionIndex()));
+    wrongDigest.objects('plugins').first.record('review')['sha256'] = '0' * 64;
+    expect(
+      () => production().refresh(encode(wrongDigest), channel: 'production'),
+      problem('REVIEW'),
+    );
+    expect(
+      () => production(
+        enabled: false,
+      ).refresh(productionIndex(), channel: 'production'),
+      problem('CHANNEL'),
+    );
+    expect(() => market().refresh(productionIndex()), problem('CHANNEL'));
+    final host = production()
+      ..refresh(productionIndex(), channel: 'production');
+    final changed = readObject(utf8.decode(productionIndex()));
+    changed['revision'] = 5;
+    changed.objects('plugins').first.record('review')['actor'] = 'changed';
+    expect(
+      () => host.refresh(encode(changed), channel: 'production'),
+      problem('REVIEW'),
+    );
+    final swapped = readObject(utf8.decode(productionIndex()));
+    swapped['revision'] = 5;
+    final swappedEntry = swapped.objects('plugins').first;
+    swappedEntry['sha256'] = '0' * 64;
+    swappedEntry.record('review')['sha256'] = '0' * 64;
+    expect(
+      () => host.refresh(encode(swapped), channel: 'production'),
+      problem('SWAP'),
+    );
+    final missingHistory = readObject(utf8.decode(productionIndex()));
+    missingHistory['revision'] = 5;
+    (missingHistory['plugins'] as List).removeAt(0);
+    expect(
+      () => host.refresh(encode(missingHistory), channel: 'production'),
+      problem('MISSING'),
+    );
+  });
+
+  test('X03 生产在线入口固定官方 HTTPS origin 并只请求索引内制品', () async {
+    final transport = MarketTransport(productionIndex(), {
+      'artifacts/$productionId/1.0.0.json': productionArtifact('1.0.0'),
+      'artifacts/$productionId/1.1.0.json': productionArtifact('1.1.0'),
+    });
+    expect(
+      () => PluginMarket.production(
+        transport,
+        Uri.parse('https://third-party.example/'),
+      ),
+      problem('URL'),
+    );
+    expect(
+      () => PluginMarket.production(
+        transport,
+        Uri.parse('http://plugins.tidetrace.example/'),
+      ),
+      problem('URL'),
+    );
+    final market = PluginMarket.production(
+      transport,
+      PluginMarket.officialProductionOrigin,
+    );
+    final host = production();
+    await market.refresh(host);
+    final plan = await market.prepare(host, productionEntry(host, '1.0.0'));
+    confirm(host, plan);
+    expect(transport.requests, [
+      Uri.parse('https://plugins.tidetrace.example/index.json'),
+      Uri.parse(
+        'https://plugins.tidetrace.example/artifacts/$productionId/1.0.0.json',
+      ),
+    ]);
+  });
+
+  test('X03 控制器仅从匹配的编译配置开启生产市场', () async {
+    final store = LocalStore.memory();
+    addTearDown(store.close);
+    final transport = MarketTransport(productionIndex(), const {});
+    final controller = await ExtensionController.load(
+      store,
+      transport,
+      PluginMarket.officialProductionOrigin,
+    );
+    addTearDown(controller.dispose);
+    expect(controller.hasProductionMarket, isTrue);
+    expect(controller.host.availableFor('production'), isTrue);
+    expect(controller.testMarket, isFalse);
+    expect(transport.requests.single.path, '/index.json');
+
+    final otherTransport = MarketTransport(productionIndex(), const {});
+    final other = await ExtensionController.load(
+      store,
+      otherTransport,
+      Uri.parse('https://third-party.example/'),
+    );
+    addTearDown(other.dispose);
+    expect(other.hasProductionMarket, isFalse);
+    expect(other.market?.channel, 'test');
+    expect(other.testMarket, isFalse);
+    expect(otherTransport.requests, isEmpty);
   });
 }

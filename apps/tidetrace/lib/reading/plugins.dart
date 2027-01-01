@@ -13,22 +13,29 @@ class PluginsScreen extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final extensions = ref.watch(extensionProvider);
-    final latest = <String, MarketEntry>{};
-    for (final entry in extensions.host.entries) {
-      final current = latest[entry.manifest.id];
-      if (current == null ||
-          entry.manifest.version.compareTo(current.manifest.version) > 0) {
-        latest[entry.manifest.id] = entry;
+    List<MarketEntry> latest(String channel) {
+      final versions = <String, MarketEntry>{};
+      for (final entry in extensions.host.entriesFor(channel)) {
+        final current = versions[entry.manifest.id];
+        if (current == null || _compareVersions(entry, current) > 0) {
+          versions[entry.manifest.id] = entry;
+        }
       }
+      return versions.values.toList();
     }
+
+    final testEntries = latest('test');
+    final productionEntries = latest('production');
     return Screen(
       title: '功能插件',
       width: 900,
       child: ListView(
         padding: const EdgeInsets.all(16),
         children: [
-          const HintBox(
-            '在线安装只来自可信官方市场。测试频道内均为合成示例与模拟审批，不代表正式上架；内容源不能作为功能插件安装。',
+          HintBox(
+            extensions.hasProductionMarket
+                ? '正式市场只读取构建时固定的官方 HTTPS 地址，并核对制品摘要与公开审核记录；当前不提供签名验证。测试频道不代表正式上架。'
+                : '在线安装只来自可信官方市场。测试频道内均为合成示例与模拟审批，不代表正式上架；内容源不能作为功能插件安装。',
             title: '审核绑定具体制品',
           ),
           Surface(
@@ -67,6 +74,30 @@ class PluginsScreen extends ConsumerWidget {
             const Blank('还没有安装插件', '内置五套主题无需插件即可使用。你可以浏览测试市场，或在开发者模式中加载自己的作品。'),
           for (final plugin in extensions.host.installed)
             _InstalledTile(plugin: plugin),
+          if (extensions.hasProductionMarket) ...[
+            Section(
+              '官方市场',
+              trailing: Text(
+                '索引修订 ${extensions.host.revisionFor('production')}',
+              ),
+            ),
+            if (!extensions.host.availableFor('production'))
+              Blank(
+                '正式市场暂不可用',
+                '保留已验证的安全版本，暂停安装和更新。',
+                action: FilledButton(
+                  onPressed: () => perform(
+                    context,
+                    () => extensions.refresh(channel: 'production'),
+                  ),
+                  child: const Text('重试'),
+                ),
+              )
+            else if (productionEntries.isEmpty)
+              const Blank('暂无正式插件', '候选仍在等待维护者审批；测试条目和本地作品不会自动转为正式插件。')
+            else
+              for (final entry in productionEntries) _MarketTile(entry: entry),
+          ],
           Section(
             '测试市场',
             trailing: extensions.testMarket
@@ -85,7 +116,7 @@ class PluginsScreen extends ConsumerWidget {
               ),
             )
           else
-            for (final entry in latest.values) _MarketTile(entry: entry),
+            for (final entry in testEntries) _MarketTile(entry: entry),
           const SizedBox(height: 16),
           if (extensions.developerMode) ...[
             const Section('本地开发', caption: '不会自动在线更新，也不会获得官方审核标识。'),
@@ -118,6 +149,16 @@ class PluginsScreen extends ConsumerWidget {
         ],
       ),
     );
+  }
+
+  static int _compareVersions(MarketEntry left, MarketEntry right) {
+    final a = left.manifest.version.split('.').map(int.parse).toList();
+    final b = right.manifest.version.split('.').map(int.parse).toList();
+    for (var index = 0; index < 3; index++) {
+      final result = a[index].compareTo(b[index]);
+      if (result != 0) return result;
+    }
+    return 0;
   }
 
   static Future<void> _localFile(BuildContext context, WidgetRef ref) async {
@@ -162,7 +203,11 @@ class PluginsScreen extends ConsumerWidget {
             builder: (context, setDialog) => AlertDialog(
               scrollable: true,
               title: Text(
-                '${plan.local ? '加载本地插件' : '安装测试插件'} · ${plan.project.manifest.name}',
+                '${plan.local
+                    ? '加载本地插件'
+                    : plan.channel == 'production'
+                    ? '安装官方插件'
+                    : '安装测试插件'} · ${plan.project.manifest.name}',
               ),
               content: Column(
                 mainAxisSize: MainAxisSize.min,
@@ -173,6 +218,13 @@ class PluginsScreen extends ConsumerWidget {
                   ),
                   const SizedBox(height: 12),
                   Text(plan.project.manifest.description),
+                  if (plan.review != null) ...[
+                    const SizedBox(height: 12),
+                    Text(
+                      '审核修订 ${plan.review!.revision} · ${plan.review!.actor}\n${plan.review!.evidence}',
+                      style: context.type.bodySmall,
+                    ),
+                  ],
                   const SizedBox(height: 12),
                   Text('本次新增权限', style: context.type.titleSmall),
                   if (plan.added.isEmpty) const Text('无新增权限。仍需你确认本次操作。'),
@@ -231,9 +283,12 @@ class _MarketTile extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final extensions = ref.watch(extensionProvider);
     final manifest = entry.manifest;
-    final candidates = extensions.host.candidates(manifest.id);
+    final candidates = extensions.host.candidates(
+      manifest.id,
+      channel: entry.channel,
+    );
     final installed = extensions.host.installed
-        .where((plugin) => plugin.key == 'test:${manifest.id}')
+        .where((plugin) => plugin.key == '${entry.channel}:${manifest.id}')
         .firstOrNull;
     final reason = extensions.host.incompatibility(manifest);
     return Surface(
@@ -339,7 +394,11 @@ class _InstalledTile extends ConsumerWidget {
             ),
             title: Text(manifest.name),
             subtitle: Text(
-              '${plugin.local ? '本地 · 未审核' : '测试市场'} · ${manifest.version}${plugin.enabled ? '' : '\n${plugin.reason}'}',
+              '${plugin.local
+                  ? '本地 · 未审核'
+                  : plugin.channel == 'production'
+                  ? '官方市场 · 已审核'
+                  : '测试市场'} · ${manifest.version}${plugin.enabled ? '' : '\n${plugin.reason}'}',
             ),
             trailing: PopupMenuButton<String>(
               onSelected: (action) => perform(context, () async {

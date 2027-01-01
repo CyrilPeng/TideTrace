@@ -28,6 +28,7 @@ class ExtensionController extends ChangeNotifier {
     this.transport,
     this.host,
     this.market,
+    this.productionMarket,
     Json preferences,
   ) : _preferences = preferences;
 
@@ -35,6 +36,7 @@ class ExtensionController extends ChangeNotifier {
   final Transport transport;
   final PluginHost host;
   final PluginMarket? market;
+  final PluginMarket? productionMarket;
   Json _preferences;
   bool _closed = false;
 
@@ -46,9 +48,13 @@ class ExtensionController extends ChangeNotifier {
     final state = await store.get('extensionState', 'host');
     final preferences =
         await store.get('extensionState', 'preferences') ?? const {};
+    final production =
+        marketOrigin != null &&
+        marketOrigin.origin == PluginMarket.officialProductionOrigin.origin;
     final host = PluginHost(
       platform: hostPlatform(),
       testMarket: preferences.flag('testMarket'),
+      productionMarket: production,
       developerMode: preferences.flag('developerMode'),
       state: state,
     );
@@ -56,9 +62,19 @@ class ExtensionController extends ChangeNotifier {
       store,
       transport,
       host,
-      marketOrigin == null ? null : PluginMarket(transport, marketOrigin),
+      !production && marketOrigin != null
+          ? PluginMarket(transport, marketOrigin)
+          : null,
+      production ? PluginMarket.production(transport, marketOrigin) : null,
       preferences,
     );
+    if (production) {
+      try {
+        await controller.refresh(channel: 'production');
+      } catch (_) {
+        host.offline(channel: 'production');
+      }
+    }
     if (host.testMarket) {
       try {
         await controller.refresh();
@@ -70,6 +86,7 @@ class ExtensionController extends ChangeNotifier {
   }
 
   bool get testMarket => host.testMarket;
+  bool get hasProductionMarket => productionMarket != null;
   bool get developerMode => host.developerMode;
   String? get activeTheme => _preferences.str('activeTheme').isEmpty
       ? null
@@ -92,9 +109,15 @@ class ExtensionController extends ChangeNotifier {
     return data.buffer.asUint8List(data.offsetInBytes, data.lengthInBytes);
   }
 
-  Future<void> refresh() async {
-    if (market == null) {
-      host.refresh(await _asset('index.json'));
+  Future<void> refresh({String channel = 'test'}) async {
+    if (channel == 'production') {
+      final configured = productionMarket;
+      if (configured == null) {
+        throw const PluginProblem('CHANNEL', 'channel', '此构建未配置正式市场');
+      }
+      await configured.refresh(host);
+    } else if (market == null) {
+      host.refresh(await _asset('index.json'), channel: channel);
     } else {
       await market!.refresh(host);
     }
@@ -105,6 +128,13 @@ class ExtensionController extends ChangeNotifier {
     MarketEntry entry, {
     bool rollback = false,
   }) async {
+    if (entry.channel == 'production') {
+      final configured = productionMarket;
+      if (configured == null) {
+        throw const PluginProblem('CHANNEL', 'channel', '此构建未配置正式市场');
+      }
+      return configured.prepare(host, entry, rollback: rollback);
+    }
     if (market == null) {
       return host.prepareMarket(
         entry,

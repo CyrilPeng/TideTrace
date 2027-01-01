@@ -2,9 +2,10 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../core/analytics.dart';
 import '../core/config.dart';
 import '../core/reader.dart';
-import '../core/store.dart';
+import '../core/updates.dart';
 import '../core/values.dart';
 import '../design/design.dart';
 import '../design/widgets.dart';
@@ -18,6 +19,10 @@ class SettingsScreen extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final model = ref.watch(readerProvider);
     final settings = model.settings;
+    final analyticsEnabled =
+        settings.flag('analytics') &&
+        settings.str('analyticsOrigin') ==
+            (model.config.feedback?.origin ?? '');
     return Screen(
       title: '设置',
       child: ListView(
@@ -79,15 +84,16 @@ class SettingsScreen extends ConsumerWidget {
                   secondary: const Icon(Icons.insights_outlined),
                   title: const Text('分享匿名使用统计'),
                   subtitle: const Text('默认关闭。不包含搜索词、私人订阅、收藏、正文或设备标识'),
-                  value: settings.flag('analytics'),
+                  value: analyticsEnabled,
                   onChanged: (value) async {
+                    final analytics = AnalyticsService(
+                      model.store,
+                      model.transport,
+                      endpoint: model.config.feedback,
+                    );
                     if (!value) {
-                      final pending = await model.store.list('metricsQueue');
-                      await model.write([
-                        for (final id in pending.keys)
-                          Mutation.remove('metricsQueue', id),
-                      ]);
-                      await model.configure({'analytics': false});
+                      await analytics.setEnabled(false);
+                      await model.reload();
                       return;
                     }
                     if (await confirm(
@@ -97,9 +103,38 @@ class SettingsScreen extends ConsumerWidget {
                           '只按日期和公开功能计数，例如主题预览次数。接收方：${model.config.feedback?.origin ?? '当前未配置，因此只在本机排队，不会上传'}。\n\n随时可以关闭，关闭会清除本机待发数据。',
                       accept: '同意并开启',
                     )) {
-                      await model.configure({'analytics': true});
+                      await analytics.setEnabled(true);
+                      await model.reload();
                     }
                   },
+                ),
+                ActionRow(
+                  Icons.outbox_outlined,
+                  '发送待处理统计',
+                  analyticsEnabled
+                      ? () async {
+                          final analytics = AnalyticsService(
+                            model.store,
+                            model.transport,
+                            endpoint: model.config.feedback,
+                          );
+                          try {
+                            final report = await analytics.flush();
+                            if (!context.mounted) return;
+                            flash(
+                              context,
+                              report.deferred
+                                  ? '仍有 ${report.pending} 项待发送；未配置接收方或暂时离线'
+                                  : '已发送 ${report.uploaded} 项，待发送 ${report.pending} 项',
+                            );
+                          } catch (error) {
+                            if (context.mounted) {
+                              flash(context, publicError(error));
+                            }
+                          }
+                        }
+                      : null,
+                  subtitle: '按日期与公开功能汇总；关闭授权会清空待发记录',
                 ),
               ],
             ),
@@ -141,7 +176,14 @@ class AppearanceScreen extends ConsumerWidget {
             _ThemeChoice(
               style: style,
               selected: current == style,
-              onTap: () => model.configure({'style': style.name}),
+              onTap: () async {
+                await model.configure({'style': style.name});
+                await AnalyticsService(
+                  model.store,
+                  model.transport,
+                  endpoint: model.config.feedback,
+                ).record('theme_preview');
+              },
             ),
             const SizedBox(height: 10),
           ],
@@ -477,12 +519,54 @@ class _ProviderStories extends StatelessWidget {
   }
 }
 
-class AboutScreen extends ConsumerWidget {
+class AboutScreen extends ConsumerStatefulWidget {
   const AboutScreen({super.key});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<AboutScreen> createState() => _AboutScreenState();
+}
+
+class _AboutScreenState extends ConsumerState<AboutScreen> {
+  bool _checking = false;
+  UpdateRelease? _update;
+  String? _status;
+
+  String get _commitLabel {
+    final commit = ref.read(readerProvider).config.commit;
+    return commit.substring(0, commit.length < 7 ? commit.length : 7);
+  }
+
+  Future<void> _check() async {
+    final model = ref.read(readerProvider);
+    final origin = model.config.updateOrigin;
+    if (origin == null || _checking) return;
+    setState(() {
+      _checking = true;
+      _status = null;
+      _update = null;
+    });
+    try {
+      final update = await UpdateService(model.transport, origin).check(
+        platform: clientPlatform(),
+        arch: clientArchitecture(),
+        currentVersion: model.config.version,
+      );
+      if (!mounted) return;
+      setState(() {
+        _update = update;
+        _status = update == null ? '当前已是最新版本' : null;
+      });
+    } catch (error) {
+      if (mounted) setState(() => _status = publicError(error));
+    } finally {
+      if (mounted) setState(() => _checking = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final model = ref.watch(readerProvider);
+    final update = _update;
     return Screen(
       title: '关于潮迹',
       child: ListView(
@@ -513,6 +597,68 @@ class AboutScreen extends ConsumerWidget {
             icon: const Icon(Icons.code),
             label: const Text('查看源代码与开发文档'),
           ),
+          const SizedBox(height: 12),
+          Text(
+            '版本 ${model.config.version}${model.config.commit.isEmpty ? '' : ' · $_commitLabel'}',
+            style: context.type.bodySmall,
+          ),
+          const SizedBox(height: 12),
+          FilledButton.icon(
+            onPressed: model.config.updateOrigin == null || _checking
+                ? null
+                : _check,
+            icon: const Icon(Icons.system_update_alt),
+            label: Text(_checking ? '正在检查' : '检查更新'),
+          ),
+          if (model.config.updateOrigin == null)
+            const Padding(
+              padding: EdgeInsets.only(top: 8),
+              child: Text('此开发构建未配置更新入口，不会查询或下载任何内容。'),
+            ),
+          if (_status != null)
+            Padding(
+              padding: const EdgeInsets.only(top: 12),
+              child: Text(_status!),
+            ),
+          if (update != null) ...[
+            const SizedBox(height: 16),
+            HintBox(
+              '${update.version} · ${localTime(update.releasedAt, year: true)}\n'
+              '${update.channel == 'direct' ? '官网直装' : '商店渠道'} · ${update.arch}\n'
+              '${update.sha256 == null ? '请通过对应商店完成更新。' : 'SHA-256：${update.sha256}'}',
+              title: '发现新版本',
+              icon: Icons.system_update_alt,
+            ),
+            const SizedBox(height: 8),
+            Wrap(
+              spacing: 8,
+              children: [
+                FilledButton.icon(
+                  onPressed: () async {
+                    await AnalyticsService(
+                      model.store,
+                      model.transport,
+                      endpoint: model.config.feedback,
+                    ).record('download_click');
+                    if (!context.mounted) return;
+                    await openWebsite(
+                      context,
+                      update.url.toString(),
+                      explanation: '只打开版本页面或下载地址，不会自动安装。请核对版本、提交和摘要。',
+                    );
+                  },
+                  icon: const Icon(Icons.download_outlined),
+                  label: Text(update.channel == 'direct' ? '获取安装包' : '前往商店'),
+                ),
+                TextButton.icon(
+                  onPressed: () =>
+                      openWebsite(context, update.notesUrl.toString()),
+                  icon: const Icon(Icons.notes_outlined),
+                  label: const Text('更新说明'),
+                ),
+              ],
+            ),
+          ],
           const SizedBox(height: 12),
           Text(
             model.demo ? '当前内容：内置虚构样刊' : '当前内容：已配置兼容服务',

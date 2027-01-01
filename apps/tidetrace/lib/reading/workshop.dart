@@ -8,6 +8,7 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:go_router/go_router.dart';
 import 'package:share_plus/share_plus.dart';
 
+import '../core/analytics.dart';
 import '../core/reader.dart';
 import '../core/values.dart';
 import '../design/design.dart';
@@ -71,10 +72,15 @@ class _WorkshopScreenState extends ConsumerState<WorkshopScreen> {
   Future<void> _save() async {
     final workshop = _workshop;
     if (workshop != null) {
-      await ref
-          .read(readerProvider)
-          .store
-          .put('workshop', _kind, workshop.toJson());
+      final reader = ref.read(readerProvider);
+      await reader.store.put('workshop', _kind, workshop.toJson());
+      if (_kind == 'theme') {
+        await AnalyticsService(
+          reader.store,
+          reader.transport,
+          endpoint: reader.config.feedback,
+        ).record('theme_save');
+      }
     }
   }
 

@@ -11,14 +11,26 @@ Uri serverOrigin(String raw, {bool local = false}) {
 }
 
 class ReaderConfig {
-  const ReaderConfig({this.api, this.site, this.feedback, this.market});
+  const ReaderConfig({
+    this.api,
+    this.site,
+    this.feedback,
+    this.market,
+    this.updates,
+    this.version = '1.0.0-dev.1',
+    this.commit = '',
+  });
   final Uri? api;
   final Uri? site;
   final Uri? feedback;
   final Uri? market;
+  final Uri? updates;
+  final String version;
+  final String commit;
 
   bool get sample => api == null;
   Uri get readingOrigin => api ?? Uri.parse('https://api.tidetrace.example');
+  Uri? get updateOrigin => updates ?? site;
 
   factory ReaderConfig.environment() {
     Uri? optional(String value) => value.isEmpty ? null : serverOrigin(value);
@@ -27,6 +39,12 @@ class ReaderConfig {
       site: optional(const String.fromEnvironment('TIDETRACE_SITE')),
       feedback: optional(const String.fromEnvironment('TIDETRACE_FEEDBACK')),
       market: optional(const String.fromEnvironment('TIDETRACE_MARKET')),
+      updates: optional(const String.fromEnvironment('TIDETRACE_UPDATES')),
+      version: const String.fromEnvironment(
+        'TIDETRACE_VERSION',
+        defaultValue: '1.0.0-dev.1',
+      ),
+      commit: const String.fromEnvironment('TIDETRACE_COMMIT'),
     );
   }
 

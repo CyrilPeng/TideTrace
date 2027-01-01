@@ -1,6 +1,9 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import 'app.dart';
+import 'core/analytics.dart';
 import 'core/config.dart';
 import 'core/network.dart';
 import 'core/reader.dart';
@@ -39,12 +42,23 @@ class _TideBootstrapState extends State<TideBootstrap> {
       );
       final sources = await SourceController.load(store, transport);
       model.sourceDetail = sources.detail;
+      unawaited(_flushAnalytics(model));
       return (model, extensions, sources);
     } catch (_) {
       transport.dispose();
       await store.close();
       rethrow;
     }
+  }
+
+  Future<void> _flushAnalytics(ReaderModel model) async {
+    try {
+      await AnalyticsService(
+        model.store,
+        model.transport,
+        endpoint: model.config.feedback,
+      ).flush();
+    } catch (_) {}
   }
 
   @override

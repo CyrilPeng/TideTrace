@@ -4,7 +4,26 @@
 
 ## 五端客户端
 
-[Native](../.github/workflows/native.yml) 响应客户端相关 PR、主线提交和手动运行。PR 验证 GitHub 生成的合并提交。手动运行勾选 `cold` 可跳过 Flutter、Pub 和 Gradle 缓存。五个任务各自检出事件 SHA，使用官方 Flutter 3.41.6、Dart 3.11.4 和仓库根 `pubspec.lock`，从 `apps/tidetrace` 执行 `flutter pub get --enforce-lockfile`。Linux 另跑格式、分析和 Flutter 测试。
+[Native](../.github/workflows/native.yml) 响应客户端相关 PR、主线提交和手动运行。PR 验证 GitHub 生成的合并提交。手动运行勾选 `cold` 可跳过 Flutter、Pub 和 Gradle 缓存。五个任务各自检出事件 SHA，使用官方 Flutter 3.41.6、Dart 3.11.4 和仓库根 `pubspec.lock`，从 `apps/tidetrace` 执行 `flutter pub get --enforce-lockfile`。Linux 另跑配置脚本单测、格式、分析和 Flutter 测试。
+
+### 编译时客户端配置
+
+五端构建统一使用 `--dart-define-from-file` 读取临时 JSON 文件，不把配置拼接成 Bash 或 PowerShell 源码。文件只含字符串定义，其中 `TIDETRACE_VERSION` 来自 `apps/tidetrace/pubspec.yaml` 的版本名并去掉 `+buildNumber`，保留预发布后缀；`TIDETRACE_COMMIT` 是当前 `github.sha`。制品清单仍保留完整 Pub 版本。
+
+- PR、主线提交以及手动选择 `sample` 时，只生成版本与提交定义，不读取仓库变量或秘密，客户端继续使用完全离线的合成样刊。
+- 手动选择 `configured-lab` 时，仅从同名 Repository Variables 读取 `TIDETRACE_API`、`TIDETRACE_SITE`、`TIDETRACE_FEEDBACK`、`TIDETRACE_MARKET`、`TIDETRACE_UPDATES`。API 与 SITE 必填，其余可留空；缺失或格式错误会在构建前明确失败。
+- 所有服务地址必须是公开 HTTPS 根地址，不得包含凭据、空白、路径、查询或片段；拒绝 `.example`、localhost、本地域名、私网及其他非公开 IP。地址属于构建标识而非秘密，不得改用 Secrets 注入令牌。
+- `configured-lab` 还会把 `TIDETRACE_SITE` 的公开域名写入 Android 深链过滤器和 Apple Associated Domains 临时构建文件。四处声明必须同时匹配且仍含唯一示例占位才会修改；IP、非 443 端口、示例域名、文件缺失或已配置状态都会失败。`sample` 不执行此步骤，也不读取仓库变量。
+- `configured-lab` 仍使用测试应用标识和原有临时调试、无签名或 ad-hoc 签名语义，只产生 LAB 候选。它不代表生产验收、公开下载或部署，也不会自动执行这些操作。
+
+配置逻辑可在本机隔离验证，不会构建安装包：
+
+```sh
+python3 tools/ci/test_client_config.py
+python3 tools/ci/test_native_links.py
+```
+
+深链域名注入只保证构建声明一致。正式启用仍须部署匹配应用身份与签名指纹的 `assetlinks.json` 和 `apple-app-site-association`，并在真机验证已安装、未安装和唤起失败路径。
 
 | 平台 | Runner | 构建与核验 |
 | --- | --- | --- |

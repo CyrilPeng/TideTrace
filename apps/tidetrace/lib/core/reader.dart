@@ -7,6 +7,8 @@ import 'package:flutter_riverpod/legacy.dart';
 import 'config.dart';
 import 'edition.dart';
 import 'network.dart';
+import 'notifications.dart';
+import 'notifications_platform.dart';
 import 'official.dart';
 import 'store.dart';
 import 'values.dart';
@@ -31,8 +33,14 @@ class ReaderModel extends ChangeNotifier {
     this.transport,
     this.config, {
     DateTime Function()? clock,
+    ReminderBackend? reminderBackend,
   }) : now = clock ?? DateTime.now,
-       service = ReadingService(store, transport);
+       service = ReadingService(store, transport),
+       reminders = ReminderController(
+         store,
+         reminderBackend ?? SystemReminderBackend(),
+         clock: clock,
+       );
 
   final LocalStore store;
   final Transport transport;
@@ -40,6 +48,7 @@ class ReaderModel extends ChangeNotifier {
   late final FeedService feeds = FeedService(store, transport);
   final ReaderConfig config;
   final DateTime Function() now;
+  final ReminderController reminders;
   Future<Story> Function(Story)? sourceDetail;
   final _records = <String, Map<String, Json>>{};
   final _editions = <String, Edition>{};
@@ -54,6 +63,7 @@ class ReaderModel extends ChangeNotifier {
   Edition? get issue => _editions[primary];
   Edition? edition(String space) => _editions[space];
   Json get settings => record('settings', 'reader') ?? const {};
+  QuietHours get quietHours => QuietHours.fromSettings(settings);
   bool get startPrivate => settings.str('start') == 'subscriptions';
   bool get autoRefresh => settings.flag('refresh', true);
   int get initialTab => startPrivate ? 1 : 0;
@@ -140,6 +150,9 @@ class ReaderModel extends ChangeNotifier {
       await store.commitEdition(initial);
     }
     await reload();
+    await reminders.initialize();
+    await reminders.reschedule(_editions.values, settings, entries('claims'));
+    await reminders.setBackgroundEnabled(entries('reminders').isNotEmpty);
     if (timers) {
       _timer = Timer.periodic(const Duration(minutes: 1), (tick) => _emit());
     }
@@ -189,12 +202,15 @@ class ReaderModel extends ChangeNotifier {
         !_refreshing.add(channel)) {
       return;
     }
+    final previousReminders = Map<String, Json>.from(entries('reminders'));
+    var refreshed = false;
     _failures.remove(channel);
     _emit();
     try {
       if (channel != sampleSpace) {
         await service.refresh(channel, originFor(channel));
       }
+      refreshed = true;
     } catch (error) {
       if (!automatic || autoRefresh) _failures[channel] = publicError(error);
     } finally {
@@ -208,7 +224,40 @@ class ReaderModel extends ChangeNotifier {
         }
       }
     }
+    if (refreshed && !_closed) {
+      await _serialize(() async {
+        final current = edition(channel);
+        if (current != null) {
+          await reminders.synchronize(
+            current,
+            previousReminders,
+            settings,
+            entries('claims'),
+          );
+        }
+        await _reloadReminders();
+        await reminders.setBackgroundEnabled(entries('reminders').isNotEmpty);
+      });
+    }
   }
+
+  Future<void> _reloadReminders() async {
+    _records['reminders'] = await store.list('reminders');
+    _emit();
+  }
+
+  Future<void> setReminder(Story story, bool enabled) => _serialize(() async {
+    if (enabled) {
+      if (!has('following', story.key)) {
+        throw const UserProblem('请先关注此资源，再开启变化提醒');
+      }
+      await reminders.enable(story, quietHours);
+    } else {
+      await reminders.disable(story.key);
+    }
+    await _reloadReminders();
+    await reminders.setBackgroundEnabled(entries('reminders').isNotEmpty);
+  });
 
   Future<void> refreshSubscriptions() async {
     if (_closed || !_refreshing.add('subscriptions')) return;
@@ -318,6 +367,9 @@ class ReaderModel extends ChangeNotifier {
     final next = {...settings, ...fields};
     await _write([Mutation('settings', 'reader', next)]);
     if (fields['refresh'] == false) service.cancel(primary);
+    if (fields.containsKey('quietStart') || fields.containsKey('quietEnd')) {
+      await reminders.reschedule(_editions.values, settings, entries('claims'));
+    }
   });
 
   Json savedData(Story story) => {
@@ -344,6 +396,14 @@ class ReaderModel extends ChangeNotifier {
             : savedData(story),
       ),
     ]);
+    if (bucket == 'following' && selected) {
+      await reminders.disable(story.key);
+      await _reloadReminders();
+      await reminders.setBackgroundEnabled(entries('reminders').isNotEmpty);
+    }
+    if (bucket == 'claims' && has('reminders', story.key)) {
+      await reminders.scheduleDeadline(story, quietHours, !selected);
+    }
   });
 
   Future<void> viewed(Story story) => _serialize(() async {
@@ -371,6 +431,7 @@ class ReaderModel extends ChangeNotifier {
     if (_closed) return;
     _closed = true;
     _timer?.cancel();
+    reminders.close();
     transport.dispose();
     unawaited(_queue.then((_) => store.close()));
     super.dispose();

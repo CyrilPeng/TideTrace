@@ -7,6 +7,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import 'core/edition.dart';
+import 'core/notifications.dart';
 import 'core/reader.dart';
 import 'core/values.dart';
 import 'design/design.dart';
@@ -46,15 +47,26 @@ class TideApp extends StatefulWidget {
   State<TideApp> createState() => _TideAppState();
 }
 
-class _TideAppState extends State<TideApp> {
+class _TideAppState extends State<TideApp> with WidgetsBindingObserver {
   late final GoRouter _router;
   final _links = AppLinks();
   StreamSubscription<Uri>? _subscription;
+  StreamSubscription<NotificationTarget>? _notificationSubscription;
 
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _router = _createRouter(widget.model);
+    _notificationSubscription = widget.model.reminders.opens.listen(
+      _openTarget,
+    );
+    final pending = widget.model.reminders.takePendingOpen();
+    if (pending != null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _openTarget(pending);
+      });
+    }
     _subscription = _links.uriLinkStream.listen(_openLink);
     _links
         .getInitialLink()
@@ -62,19 +74,34 @@ class _TideAppState extends State<TideApp> {
           if (link != null) _openLink(link);
         })
         .catchError((_) {});
+    _refresh();
+  }
+
+  void _refresh() {
+    unawaited(widget.model.refresh(automatic: true).catchError((_) {}));
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) _refresh();
+  }
+
+  void _openTarget(NotificationTarget target) {
+    if (!mounted) return;
+    _router.push(target.location);
   }
 
   void _openLink(Uri link) {
     final id = widget.model.config.linkedItem(link);
     if (id == null) return;
-    _router.push(
-      '/reader/${Uri.encodeComponent(widget.model.primary)}/${Uri.encodeComponent(id)}',
-    );
+    _openTarget(NotificationTarget(widget.model.primary, id));
   }
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     unawaited(_subscription?.cancel());
+    unawaited(_notificationSubscription?.cancel());
     _router.dispose();
     super.dispose();
   }
