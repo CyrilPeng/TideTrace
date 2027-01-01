@@ -36,25 +36,34 @@ void main() {
       'url': 'https://news.example/post?sessionid=sample',
       'published_at': time,
     });
+    final fragmentStory = Story(feedId, {
+      'id': 'fragment-story',
+      'title': '片段私密文章',
+      'url': 'https://news.example/post#access_token=fragment-secret',
+      'published_at': time,
+    });
     await phone.write([
       feed(),
       privateFeed,
       bookmark(story),
       bookmark(privateStory),
+      bookmark(fragmentStory),
     ]);
     expect((await phone.engine.status()).pending, 2);
     final exported = await phone.engine.backup();
     expect(exported.count, 2);
-    expect(exported.skipped, 2);
+    expect(exported.skipped, 3);
     final report = await phone.join();
     expect(report.pending, 0);
-    expect(report.skipped, 2);
+    expect(report.skipped, 3);
     expect(server.writes, 1);
     for (final text in [exported.text, server.file!]) {
       expect(text, isNot(contains('token=sample')));
       expect(text, isNot(contains('sessionid=sample')));
+      expect(text, isNot(contains('access_token=fragment-secret')));
       expect(text, isNot(contains('私密订阅')));
       expect(text, isNot(contains('私密文章')));
+      expect(text, isNot(contains('片段私密文章')));
       expect(text, isNot(contains('私有摘要')));
       expect(text, isNot(contains('正文内容')));
       expect(text, isNot(contains('claim_url')));

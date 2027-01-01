@@ -74,18 +74,20 @@ final _privateKey = RegExp(
 );
 
 bool hasPrivateParameters(Uri uri) {
-  for (final part in uri.query.split(RegExp('[&;]'))) {
-    try {
-      final key = _key(part);
-      final decoded = key.contains('%')
-          ? Uri.decodeQueryComponent(key).toLowerCase()
-          : key;
-      final name = decoded.replaceAll(RegExp(r'[-_.\s\[\]]'), '');
-      if (name.contains('%') || _privateKey.hasMatch(name)) return true;
-    } on FormatException {
-      return true;
-    } on ArgumentError {
-      return true;
+  for (final parameters in [uri.query, uri.fragment]) {
+    for (final part in parameters.split(RegExp('[&;]'))) {
+      try {
+        final key = _key(part);
+        final decoded = key.contains('%')
+            ? Uri.decodeQueryComponent(key).toLowerCase()
+            : key;
+        final name = decoded.replaceAll(RegExp(r'[-_.\s\[\]]'), '');
+        if (name.contains('%') || _privateKey.hasMatch(name)) return true;
+      } on FormatException {
+        return true;
+      } on ArgumentError {
+        return true;
+      }
     }
   }
   return false;

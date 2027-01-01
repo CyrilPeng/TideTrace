@@ -216,6 +216,50 @@ void main() {
       },
     );
 
+    test(
+      'repository refresh cannot omit installed or previous versions',
+      () async {
+        final files = _upgradeFiles();
+        final client = SourceRepositoryClient(SourceFixtureTransport(files));
+        final host = SourceHost(hostVersion: '1.0.0');
+        await host.addRepository(
+          Uri.parse(SourceFixtures.repositoryUri),
+          client,
+        );
+        for (final version in ['1.0.0', '1.1.0']) {
+          final plan = await host.prepareInstall(
+            'synthetic-lab',
+            'synthetic-json',
+            version,
+            client,
+          );
+          host.confirmInstall(
+            plan,
+            confirmed: true,
+            grantedDomains: version == '1.0.0'
+                ? {SourceFixtures.contentOrigin}
+                : {'https://new.example'},
+          );
+        }
+        final available = host.repositories.single.bytes;
+        final original = utf8.decode(files[SourceFixtures.repositoryUri]!);
+        for (final missing in ['1.0.0', '1.1.0']) {
+          final index = jsonDecode(original) as Map<String, dynamic>;
+          (index['sources']! as List).removeWhere(
+            (item) => item['version'] == missing,
+          );
+          files[SourceFixtures.repositoryUri] = utf8.encode(jsonEncode(index));
+          await expectLater(
+            host.addRepository(Uri.parse(SourceFixtures.repositoryUri), client),
+            throwsA(_code('NOT_FOUND')),
+          );
+          expect(host.repositories.single.bytes, available);
+          expect(host.installed.single.definition.version.text, '1.1.0');
+          expect(host.installed.single.previous!.version.text, '1.0.0');
+        }
+      },
+    );
+
     test('reserved manifest identities are rejected', () {
       for (final id in ['official', 'sample', 'feed']) {
         expect(

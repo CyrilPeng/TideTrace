@@ -107,6 +107,14 @@ final class SourceHost {
         '同一仓库地址不能更改标识',
       );
     }
+    for (final item in _installed.values.where(
+      (item) => item.repositoryId == next.id,
+    )) {
+      _requireRelease(next, item.definition, 'installed');
+      if (item.previous != null) {
+        _requireRelease(next, item.previous!, 'installed.previous');
+      }
+    }
     _repositories[next.id] = next;
     _epoch = Object();
     return next;
@@ -202,9 +210,18 @@ final class SourceHost {
   InstalledSource? previousVersion(String repositoryId, String sourceId) {
     final current = _installed['$repositoryId:$sourceId'];
     final previous = current?.previous;
-    if (previous == null || incompatibility(previous) != null) return null;
+    if (current == null ||
+        previous == null ||
+        incompatibility(previous) != null ||
+        !_releaseAvailable(
+          _repositories[current.repositoryId]!,
+          current.definition,
+        ) ||
+        !_releaseAvailable(_repositories[current.repositoryId]!, previous)) {
+      return null;
+    }
     return InstalledSource._(
-      repositoryId: current!.repositoryId,
+      repositoryId: current.repositoryId,
       definition: previous,
       grantedDomains: Set.unmodifiable(
         current.grantedDomains.intersection(previous.manifest.domains),
@@ -225,6 +242,11 @@ final class SourceHost {
     final item = _installed[key] ?? _fail('NOT_FOUND', 'source', '来源尚未安装');
     final reason = incompatibility(item.definition);
     _check(reason == null, 'COMPATIBILITY', 'manifest', reason ?? '版本不兼容');
+    _requireRelease(
+      _repositories[item.repositoryId]!,
+      item.definition,
+      'version',
+    );
     _installed[key] = item._copy(enabled: true);
     _epoch = Object();
   }
@@ -307,10 +329,12 @@ final class SourceHost {
           _fail('IDENTITY', 'installed.repository_id', '安装记录没有绑定的仓库');
       final definition = _restoreDefinition(
         record,
-        repository,
         limits.maxDefinitionBytes,
         'installed',
       );
+      var available = _releaseAvailable(repository, definition);
+      final release = _releaseFor(repository, definition);
+      if (release != null) _requireRelease(repository, definition, 'installed');
       final reason = incompatibility(definition);
       _check(reason == null, 'COMPATIBILITY', 'installed', reason ?? '来源不兼容');
       final grants = <String>{};
@@ -344,10 +368,13 @@ final class SourceHost {
         );
         previous = _restoreDefinition(
           saved,
-          repository,
           limits.maxDefinitionBytes,
           'installed.previous',
         );
+        available = available && _releaseAvailable(repository, previous);
+        if (_releaseFor(repository, previous) != null) {
+          _requireRelease(repository, previous, 'installed.previous');
+        }
         _check(
           previous.id == definition.id &&
               previous.version.compareTo(definition.version) < 0,
@@ -367,7 +394,7 @@ final class SourceHost {
         definition: definition,
         grantedDomains: Set.unmodifiable(grants),
         previous: previous,
-        enabled: record['enabled'] as bool,
+        enabled: record['enabled'] as bool && available,
       );
       _check(
         !_installed.containsKey(item.key),
@@ -382,7 +409,6 @@ final class SourceHost {
 
   SourceDefinition _restoreDefinition(
     Json record,
-    SourceRepository repository,
     int maximumBytes,
     String field,
   ) {
@@ -397,15 +423,33 @@ final class SourceHost {
       '$field.digest',
       '来源定义状态摘要无效',
     );
-    final definition = SourceDefinition.parse(bytes);
-    final release = repository.release(definition.id, definition.version.text);
+    return SourceDefinition.parse(bytes);
+  }
+
+  SourceRelease? _releaseFor(
+    SourceRepository repository,
+    SourceDefinition definition,
+  ) => repository.releases['${definition.id}@${definition.version.text}'];
+
+  bool _releaseAvailable(
+    SourceRepository repository,
+    SourceDefinition definition,
+  ) => _releaseFor(repository, definition)?.sha256 == definition.digest;
+
+  SourceRelease _requireRelease(
+    SourceRepository repository,
+    SourceDefinition definition,
+    String field,
+  ) {
+    final release = _releaseFor(repository, definition);
+    _check(release != null, 'NOT_FOUND', field, '仓库必须保留已安装及回退版本');
     _check(
-      release.sha256 == definition.digest,
+      release!.sha256 == definition.digest,
       'DIGEST',
-      '$field.definition',
+      field,
       '来源定义与仓库版本摘要不符',
     );
-    return definition;
+    return release;
   }
 }
 

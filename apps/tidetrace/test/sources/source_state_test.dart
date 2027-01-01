@@ -55,6 +55,42 @@ void main() {
     }
   });
 
+  test('missing repository releases restore artifacts as disabled', () async {
+    final host = await _upgradedHost();
+    for (final missing in ['1.0.0', '1.1.0']) {
+      final saved = jsonDecode(jsonEncode(host.toJson())) as Json;
+      final repository = (saved['repositories']! as List).single as Json;
+      final index =
+          jsonDecode(utf8.decode(base64Decode(repository['bytes']! as String)))
+              as Json;
+      (index['sources']! as List).removeWhere(
+        (item) => item['version'] == missing,
+      );
+      final bytes = utf8.encode(jsonEncode(index));
+      repository['bytes'] = base64Encode(bytes);
+      repository['digest'] = sha256.convert(bytes).toString();
+
+      final restored = SourceHost(hostVersion: '1.0.0', state: saved);
+      final installed = restored.installed.single;
+      expect(installed.enabled, isFalse);
+      expect(
+        installed.definition.bytes,
+        host.installed.single.definition.bytes,
+      );
+      expect(installed.previous!.bytes, host.installed.single.previous!.bytes);
+      expect(
+        restored.previousVersion('synthetic-lab', 'synthetic-json'),
+        isNull,
+      );
+      if (missing == '1.1.0') {
+        expect(
+          () => restored.enable('synthetic-lab', 'synthetic-json'),
+          throwsA(_code('NOT_FOUND')),
+        );
+      }
+    }
+  });
+
   test(
     'rejects changed grants, repository binding and compatibility',
     () async {

@@ -798,6 +798,8 @@ class DealPanel extends ConsumerWidget {
         TextButton.icon(
           onPressed: model.isSample(story)
               ? () => flash(context, '样刊反馈不会发送。正式服务接入后可提交真实线索。')
+              : story.space != officialSpace
+              ? () => flash(context, '自建与第三方内容不会发送到官方反馈服务。')
               : () => _feedback(context, model),
           icon: const Icon(Icons.flag_outlined),
           label: const Text('报告条件变化或失效'),
@@ -827,80 +829,85 @@ class DealPanel extends ConsumerWidget {
   );
 
   Future<void> _feedback(BuildContext context, ReaderModel model) async {
-    final controller = TextEditingController();
-    final type = ValueNotifier('change');
-    final accepted =
-        await showDialog<bool>(
-          context: context,
-          builder: (context) => AlertDialog(
-            title: const Text('提交资源线索'),
-            content: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                ValueListenableBuilder(
-                  valueListenable: type,
-                  builder: (context, value, _) =>
-                      DropdownButtonFormField<String>(
-                        initialValue: value,
-                        items: const [
-                          DropdownMenuItem(
-                            value: 'change',
-                            child: Text('条件发生变化'),
-                          ),
-                          DropdownMenuItem(
-                            value: 'invalid',
-                            child: Text('已经失效'),
-                          ),
-                          DropdownMenuItem(
-                            value: 'claim',
-                            child: Text('领取结果反馈'),
-                          ),
-                        ],
-                        onChanged: (next) => type.value = next ?? 'change',
-                        decoration: const InputDecoration(labelText: '反馈类型'),
-                      ),
-                ),
-                TextField(
-                  controller: controller,
-                  maxLines: 4,
-                  maxLength: 1000,
-                  decoration: const InputDecoration(
-                    labelText: '公开依据与说明',
-                    hintText: '请勿填写账号、密钥或订单信息',
-                  ),
-                ),
-              ],
-            ),
-            actions: [
-              TextButton(
-                onPressed: () => Navigator.pop(context, false),
-                child: const Text('取消'),
-              ),
-              FilledButton(
-                onPressed: () => Navigator.pop(context, true),
-                child: const Text('提交'),
-              ),
-            ],
-          ),
-        ) ??
-        false;
-    if (accepted && context.mounted) {
-      await perform(context, () async {
-        final endpoint = model.config.feedback;
-        if (endpoint == null) throw const UserProblem('尚未配置反馈接收服务');
-        await model.transport.fetch(
-          endpoint.resolve('/feedback'),
-          method: 'POST',
-          headers: const {'content-type': 'application/json'},
-          body: {
-            'item_id': story.id,
-            'type': type.value,
-            'text': controller.text.trim(),
-          },
-        );
-      }, success: '线索已提交，编辑核实后才会更新公开条件');
-    }
-    controller.dispose();
-    type.dispose();
+    if (story.space != officialSpace || model.isSample(story)) return;
+    final result = await showDialog<({String type, String text})>(
+      context: context,
+      builder: (context) => const _FeedbackDialog(),
+    );
+    if (result == null || !context.mounted) return;
+    await perform(context, () async {
+      final endpoint = model.config.feedback;
+      if (endpoint == null) throw const UserProblem('尚未配置反馈接收服务');
+      await model.transport.fetch(
+        endpoint.resolve('/feedback'),
+        method: 'POST',
+        headers: const {'content-type': 'application/json'},
+        body: {'item_id': story.id, 'type': result.type, 'text': result.text},
+      );
+    }, success: '线索已提交，编辑核实后才会更新公开条件');
   }
+}
+
+class _FeedbackDialog extends StatefulWidget {
+  const _FeedbackDialog();
+
+  @override
+  State<_FeedbackDialog> createState() => _FeedbackDialogState();
+}
+
+class _FeedbackDialogState extends State<_FeedbackDialog> {
+  final _controller = TextEditingController();
+  final _type = ValueNotifier('change');
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    _type.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+    title: const Text('提交资源线索'),
+    content: Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        ValueListenableBuilder(
+          valueListenable: _type,
+          builder: (context, value, _) => DropdownButtonFormField<String>(
+            initialValue: value,
+            items: const [
+              DropdownMenuItem(value: 'change', child: Text('条件发生变化')),
+              DropdownMenuItem(value: 'invalid', child: Text('已经失效')),
+              DropdownMenuItem(value: 'claim', child: Text('领取结果反馈')),
+            ],
+            onChanged: (next) => _type.value = next ?? 'change',
+            decoration: const InputDecoration(labelText: '反馈类型'),
+          ),
+        ),
+        TextField(
+          controller: _controller,
+          maxLines: 4,
+          maxLength: 1000,
+          decoration: const InputDecoration(
+            labelText: '公开依据与说明',
+            hintText: '请勿填写账号、密钥或订单信息',
+          ),
+        ),
+      ],
+    ),
+    actions: [
+      TextButton(
+        onPressed: () => Navigator.pop(context),
+        child: const Text('取消'),
+      ),
+      FilledButton(
+        onPressed: () => Navigator.pop(context, (
+          type: _type.value,
+          text: _controller.text.trim(),
+        )),
+        child: const Text('提交'),
+      ),
+    ],
+  );
 }
