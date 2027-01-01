@@ -185,15 +185,28 @@ class LocalStore extends GeneratedDatabase {
   Future<void> put(String bucket, String id, Json? value) =>
       apply([Mutation(bucket, id, value)]);
 
+  Future<bool> replaceReminder(String key, Json expected, Json next) async {
+    final changed = await customUpdate(
+      "UPDATE records SET body=? WHERE bucket='reminders' AND id=? AND body=?",
+      variables: [
+        Variable(jsonEncode(next)),
+        Variable(key),
+        Variable(jsonEncode(expected)),
+      ],
+    );
+    return changed == 1;
+  }
+
   Future<Set<String>> removals(String space) async =>
       (await list('gone/$space')).keys.toSet();
 
-  Future<void> withdraw(String space, Iterable<Json> entries) => transaction(
+  Future<Set<String>> withdraw(String space, Iterable<Json> log) => transaction(
     () async {
       final known = await removals(space);
       final changes = <Mutation>[];
       final removed = <String>{};
-      for (final row in entries) {
+      final removedReminders = <String>{};
+      for (final row in log) {
         final id = identifier(row.require('id'));
         if (known.contains(id)) continue;
         removed.add(id);
@@ -204,6 +217,7 @@ class LocalStore extends GeneratedDatabase {
           }),
         );
         final key = '$space:$id';
+        if (await get('reminders', key) != null) removedReminders.add(key);
         if (await get('saved', key) != null) {
           changes.add(
             Mutation('saved', key, {'gone': true, 'reason': row.str('reason')}),
@@ -224,7 +238,7 @@ class LocalStore extends GeneratedDatabase {
           changes.add(Mutation.remove(bucket, key));
         }
       }
-      if (removed.isEmpty) return;
+      if (removed.isEmpty) return removedReminders;
       for (final bucket in ['editions', 'archive/$space']) {
         final issues = await list(bucket);
         for (final entry in issues.entries) {
@@ -246,6 +260,7 @@ class LocalStore extends GeneratedDatabase {
         }
       }
       await apply(changes);
+      return removedReminders;
     },
   );
 

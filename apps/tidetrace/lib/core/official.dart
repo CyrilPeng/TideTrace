@@ -6,14 +6,20 @@ import 'store.dart';
 import 'values.dart';
 
 class ReadingService {
-  ReadingService(this.store, this.transport);
+  ReadingService(this.store, this.transport, {this.onRemindersRemoved});
   final LocalStore store;
   final Transport transport;
+  final Future<void> Function(Set<String> keys)? onRemindersRemoved;
   final Map<String, Future<Edition>> _requests = {};
   final Map<String, CancelToken> _tokens = {};
   final Map<String, Future<Story>> _details = {};
 
   void cancel(String space) => _tokens[space]?.cancel();
+
+  Future<void> _withdraw(String space, List<Json> entries) async {
+    final keys = await store.withdraw(space, entries);
+    if (keys.isNotEmpty) await onRemindersRemoved?.call(keys);
+  }
 
   Future<Edition> refresh(String space, Uri origin) =>
       _requests.putIfAbsent(space, () {
@@ -60,7 +66,7 @@ class ReadingService {
       manifest.withdrawals,
       cancel: token,
     )).ensureOk().json;
-    await store.withdraw(space, manifest.tombstones(removed));
+    await _withdraw(space, manifest.tombstones(removed));
     final home = (await transport.get(
       manifest.home,
       cancel: token,
@@ -99,7 +105,7 @@ class ReadingService {
     );
     final reply = await transport.get(address, limit: 2 * 1024 * 1024);
     if (reply.status == 410) {
-      await store.withdraw(story.space, [
+      await _withdraw(story.space, [
         {'id': story.id, 'revision': story.revision, 'reason': '来源已撤回'},
       ]);
       await store.put('connections', story.space, {

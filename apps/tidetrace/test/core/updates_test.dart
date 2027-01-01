@@ -114,6 +114,24 @@ void main() {
     },
   );
 
+  test('rejects non-public download and release note destinations', () {
+    for (final host in [
+      '127.0.0.1',
+      '[::1]',
+      'localhost',
+      'private.lan',
+      'app.internal',
+    ]) {
+      for (final field in ['url', 'notesUrl']) {
+        final entry = release()..[field] = 'https://$host/1.0.0/windows.zip';
+        expect(
+          () => UpdateManifest.parse(manifest([entry])),
+          throwsFormatException,
+        );
+      }
+    }
+  });
+
   test('accepts store links only without direct package fields', () {
     final store = release(platform: 'ios')
       ..['arch'] = 'arm64'

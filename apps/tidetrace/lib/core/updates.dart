@@ -224,11 +224,27 @@ final class UpdateManifest {
     );
   }
 
+  static final _publicHost = RegExp(
+    r'^(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z]{2,}$',
+  );
+  static const _localDomains = {
+    'localhost',
+    'local',
+    'internal',
+    'lan',
+    'home',
+    'corp',
+  };
+
   static Uri _https(Json data, String field) {
     final value = data.require(field, limit: 2048);
     final uri = webUri(value);
-    if (uri == null || uri.hasQuery || uri.hasFragment) {
-      throw FormatException('$field 必须是无查询参数的 HTTPS 地址');
+    if (uri == null ||
+        uri.hasQuery ||
+        uri.hasFragment ||
+        !_publicHost.hasMatch(uri.host) ||
+        _localDomains.contains(uri.host.split('.').last)) {
+      throw FormatException('$field 必须是无查询参数的公开 HTTPS 地址');
     }
     return uri;
   }

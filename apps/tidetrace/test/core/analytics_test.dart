@@ -1,16 +1,20 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:dio/dio.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:tidetrace/core/analytics.dart';
+import 'package:tidetrace/core/config.dart';
 import 'package:tidetrace/core/network.dart';
+import 'package:tidetrace/core/reader.dart';
 import 'package:tidetrace/core/store.dart';
 import 'package:tidetrace/core/values.dart';
 
 final class MetricsTransport implements Transport {
   int status = 202;
   final bodies = <Json>[];
+  CancelToken? active;
   Future<void> Function()? onPost;
 
   @override
@@ -24,6 +28,7 @@ final class MetricsTransport implements Transport {
   }) async {
     expect(address.path, '/metrics');
     expect(method, 'POST');
+    active = cancel;
     bodies.add(jsonDecode(body! as String) as Json);
     await onPost?.call();
     return Download(status, Uint8List(0));
@@ -101,6 +106,7 @@ void main() {
   );
 
   test('drops malformed and expired local counters', () async {
+    await analytics.setEnabled(true);
     await store.put('metricsQueue', '2026-12-01/page_view', {
       'date': '2026-12-01',
       'bucket': 'page_view',
@@ -112,12 +118,73 @@ void main() {
       'count': 2,
       'private': true,
     });
-    await analytics.setEnabled(true);
+    for (final date in ['2027-01-01', '2027-01-09']) {
+      await store.put('metricsQueue', '$date/page_view', {
+        'date': date,
+        'bucket': 'page_view',
+        'count': 1,
+      });
+    }
     final report = await analytics.flush();
     expect(report.uploaded, 0);
     expect(await analytics.pending, 0);
     expect(transport.bodies, isEmpty);
   });
+
+  test('startup and manual uploads share a single in-flight batch', () async {
+    await analytics.setEnabled(true);
+    await analytics.record('theme_preview');
+    final started = Completer<void>();
+    final finish = Completer<void>();
+    transport.onPost = () {
+      if (!started.isCompleted) started.complete();
+      return finish.future;
+    };
+    final startup = analytics.flush();
+    await started.future;
+    final manual = AnalyticsService(
+      store,
+      transport,
+      endpoint: analytics.endpoint,
+      clock: analytics.now,
+    ).flush();
+    finish.complete();
+    expect((await startup).uploaded, 1);
+    expect((await manual).uploaded, 1);
+    expect(transport.bodies, hasLength(1));
+  });
+
+  test('revoking in flight protects counters from a later opt-in', () async {
+    await analytics.setEnabled(true);
+    await analytics.record('deal_click');
+    await analytics.record('theme_preview');
+    transport.onPost = () async {
+      transport.onPost = null;
+      await analytics.setEnabled(false);
+      await analytics.setEnabled(true);
+      await analytics.record('deal_click');
+    };
+    final report = await analytics.flush();
+    expect(transport.active?.isCancelled, isTrue);
+    expect(transport.bodies, hasLength(1));
+    expect(report.pending, 1);
+    expect((await analytics.flush()).uploaded, 1);
+    expect(transport.bodies.last['bucket'], 'deal_click');
+  });
+
+  test(
+    'editing a preference cannot restore a stale consent snapshot',
+    () async {
+      final reader = ReaderModel(store, transport, const ReaderConfig());
+      addTearDown(reader.dispose);
+      await analytics.setEnabled(true);
+      await reader.reload();
+      await analytics.setEnabled(false);
+      await reader.configure({'history': false});
+      expect(await analytics.enabled, isFalse);
+      expect(reader.settings.flag('analytics'), isFalse);
+    },
+  );
 
   test('never sends previously queued counters to a new recipient', () async {
     await analytics.setEnabled(true);

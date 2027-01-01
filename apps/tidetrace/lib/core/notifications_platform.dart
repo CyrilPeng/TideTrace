@@ -267,7 +267,11 @@ Future<void> _refreshReminders() async {
     if (origins.isEmpty) return;
     final controller = ReminderController(store, backend);
     await controller.initialize();
-    final service = ReadingService(store, transport);
+    final service = ReadingService(
+      store,
+      transport,
+      onRemindersRemoved: controller.cancelWithdrawn,
+    );
     final editions = await Future.wait([
       for (final entry in origins.entries)
         _refreshBackgroundSpace(service, entry.key, entry.value),

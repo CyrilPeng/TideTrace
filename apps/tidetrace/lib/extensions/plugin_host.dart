@@ -194,6 +194,24 @@ final class PluginHost {
     });
   }
 
+  List<MarketEntry> listingsFor(String channel) {
+    final selected = <String, MarketEntry>{};
+    bool eligible(MarketEntry entry) =>
+        !entry.withdrawn && incompatibility(entry.manifest) == null;
+    for (final entry in entriesFor(channel)) {
+      final id = entry.manifest.id;
+      final previous = selected[id];
+      if (previous == null ||
+          (eligible(entry) != eligible(previous)
+              ? eligible(entry)
+              : _versionOrder(entry.manifest.version) >
+                    _versionOrder(previous.manifest.version))) {
+        selected[id] = entry;
+      }
+    }
+    return selected.values.toList();
+  }
+
   List<MarketEntry> candidates(
     String id, {
     bool rollback = false,

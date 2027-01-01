@@ -419,6 +419,64 @@ void main() {
     expect(withoutProduction.toJson(), contains('productionIndex'));
   });
 
+  test('X03 生产撤回事件须晚于批准与已知历史，允许跳过修订', () {
+    final index = readObject(utf8.decode(productionIndex()));
+    final entry = index.objects('plugins').first;
+    index['plugins'] = [entry];
+    index['revision'] = 3;
+    final host = production()..refresh(encode(index), channel: 'production');
+    index['revision'] = 5;
+    final later = production()..refresh(encode(index), channel: 'production');
+
+    index['revision'] = 4;
+    entry.remove('artifact');
+    entry['status'] = 'withdrawn';
+    final review = entry.record('review');
+    review['action'] = 'withdrawn';
+    expect(
+      () => host.refresh(encode(index), channel: 'production'),
+      problem('REVIEW'),
+    );
+    expect(host.revisionFor('production'), 3);
+    review['revision'] = 3;
+    host.refresh(encode(index), channel: 'production');
+    expect(productionEntry(host, '1.0.0').withdrawn, isTrue);
+
+    index['revision'] = 7;
+    review['revision'] = 4;
+    expect(
+      () => later.refresh(encode(index), channel: 'production'),
+      problem('REVIEW'),
+    );
+    review['revision'] = 5;
+    later.refresh(encode(index), channel: 'production');
+    expect(productionEntry(later, '1.0.0').withdrawn, isTrue);
+  });
+
+  test('X03 生产索引和分享入口拒绝 demo 命名空间，测试市场仍可使用', () {
+    final index = readObject(utf8.decode(productionIndex()));
+    final entry = index.objects('plugins').first;
+    entry.record('manifest')['id'] = 'demo.brief';
+    entry['artifact'] = 'artifacts/demo.brief/1.0.0.json';
+    expect(
+      () => production().refresh(encode(index), channel: 'production'),
+      problem('ID'),
+    );
+    final origin = PluginMarket.officialProductionOrigin;
+    final transport = MarketTransport(indexBytes, const {});
+    final official = PluginMarket.production(transport, origin);
+    final link = origin.resolve('?id=demo.brief');
+    expect(official.linkedId(link), isNull);
+    expect(official.linkedId(origin.resolve('?id=demo.tools.share')), isNull);
+    expect(
+      official.linkedId(origin.resolve('?id=demoapp.brief')),
+      'demoapp.brief',
+    );
+    expect(PluginMarket(transport, origin).linkedId(link), 'demo.brief');
+    final host = market()..refresh(indexBytes);
+    expect(host.candidates('demo.brief').single.manifest.version, '1.0.0');
+  });
+
   test('X03 生产审核记录必填且不可换摘要、动作或静默改写', () {
     final missing = readObject(utf8.decode(productionIndex()));
     missing.objects('plugins').first.remove('review');

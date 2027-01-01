@@ -79,7 +79,7 @@ class ExtensionController extends ChangeNotifier {
       try {
         await controller.refresh();
       } catch (_) {
-        host.offline();
+        host.offline(channel: 'test');
       }
     }
     return controller;
@@ -173,12 +173,6 @@ class ExtensionController extends ChangeNotifier {
 
   Future<void> remove(String key) async {
     host.remove(key);
-    await _save();
-  }
-
-  Future<void> enable(String key) async {
-    final plan = host.prepareEnable(key);
-    host.install(plan, confirmed: true, allow: plan.added);
     await _save();
   }
 

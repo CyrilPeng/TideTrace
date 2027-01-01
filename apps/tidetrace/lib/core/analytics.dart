@@ -1,5 +1,7 @@
 import 'dart:convert';
 
+import 'package:dio/dio.dart';
+
 import 'network.dart';
 import 'store.dart';
 import 'values.dart';
@@ -9,6 +11,13 @@ final class AnalyticsReport {
   final int uploaded;
   final int pending;
   final bool deferred;
+}
+
+final class _Upload {
+  _Upload(this.origin);
+  final String origin;
+  final cancel = CancelToken();
+  late final Future<AnalyticsReport> result;
 }
 
 final class AnalyticsService {
@@ -31,44 +40,38 @@ final class AnalyticsService {
   final Transport transport;
   final Uri? endpoint;
   final DateTime Function() now;
+  static final _uploads = Expando<_Upload>();
 
   String get _origin => endpoint?.origin ?? '';
 
-  Future<bool> get enabled async {
-    final settings = await store.get('settings', 'reader');
-    return (settings?.flag('analytics') ?? false) &&
-        settings?.str('analyticsOrigin') == _origin;
-  }
+  bool _authorized(Json? settings) =>
+      (settings?.flag('analytics') ?? false) &&
+      settings?.str('analyticsOrigin') == _origin;
+
+  Future<bool> get enabled async =>
+      _authorized(await store.get('settings', 'reader'));
 
   Future<int> get pending async => (await store.list('metricsQueue')).length;
 
-  Future<void> setEnabled(bool value) async {
-    final settings =
-        await store.get('settings', 'reader') ?? <String, dynamic>{};
-    if (!value) {
-      await store.transaction(() async {
-        for (final id in await store.ids('metricsQueue')) {
-          await store.put('metricsQueue', id, null);
-        }
-        await store.put('settings', 'reader', {
-          ...settings,
-          'analytics': false,
-          'analyticsOrigin': '',
-        });
-      });
-      return;
-    }
-    await store.transaction(() async {
-      if (settings.str('analyticsOrigin') != _origin) {
-        for (final id in await store.ids('metricsQueue')) {
-          await store.put('metricsQueue', id, null);
-        }
+  Future<void> setEnabled(bool value) {
+    final active = _uploads[store];
+    if (!value || active?.origin != _origin) active?.cancel.cancel();
+    return store.transaction(() async {
+      final settings = await store.get('settings', 'reader');
+      await _saveConsent(settings, value);
+    });
+  }
+
+  Future<void> _saveConsent(Json? settings, bool value) async {
+    if (!value || !_authorized(settings)) {
+      for (final id in await store.ids('metricsQueue')) {
+        await store.put('metricsQueue', id, null);
       }
-      await store.put('settings', 'reader', {
-        ...settings,
-        'analytics': true,
-        'analyticsOrigin': _origin,
-      });
+    }
+    await store.put('settings', 'reader', {
+      ...?settings,
+      'analytics': value,
+      'analyticsOrigin': value ? _origin : '',
     });
   }
 
@@ -77,9 +80,9 @@ final class AnalyticsService {
       throw ArgumentError.value(bucket, 'bucket', '未批准的统计用途');
     }
     try {
-      if (!await enabled) return;
-      final date = _date(now());
       await store.transaction(() async {
+        if (!await enabled) return;
+        final date = _date(now());
         await _prune();
         final id = '$date/$bucket';
         final current = await store.get('metricsQueue', id);
@@ -94,29 +97,45 @@ final class AnalyticsService {
     } catch (_) {}
   }
 
-  Future<AnalyticsReport> flush() async {
-    if (!await enabled) {
-      await setEnabled(false);
-      return const AnalyticsReport(0, 0, false);
+  Future<AnalyticsReport> flush() {
+    final active = _uploads[store];
+    if (active != null && !active.cancel.isCancelled) {
+      if (active.origin == _origin) return active.result;
+      active.cancel.cancel();
     }
+    final upload = _Upload(_origin);
+    _uploads[store] = upload;
+    upload.result = _flush(upload.cancel).whenComplete(() {
+      if (identical(_uploads[store], upload)) _uploads[store] = null;
+    });
+    return upload.result;
+  }
+
+  Future<AnalyticsReport> _flush(CancelToken cancel) async {
+    final snapshot = await store.transaction(() async {
+      final settings = await store.get('settings', 'reader');
+      if (cancel.isCancelled) return null;
+      if (!_authorized(settings)) {
+        await _saveConsent(settings, false);
+        return null;
+      }
+      await _prune();
+      return store.list('metricsQueue');
+    });
+    if (snapshot == null) return AnalyticsReport(0, await pending, false);
     if (endpoint == null) {
-      return AnalyticsReport(0, await pending, true);
+      return AnalyticsReport(0, snapshot.length, true);
     }
-    await store.transaction(_prune);
-    final entries = (await store.list('metricsQueue')).entries.toList()
-      ..sort((left, right) => left.key.compareTo(right.key));
     var uploaded = 0;
-    for (final entry in entries) {
+    for (final entry in snapshot.entries) {
+      if (cancel.isCancelled) break;
       final id = entry.key;
       final data = entry.value;
-      if (!_valid(data, id)) {
-        await store.put('metricsQueue', id, null);
-        continue;
-      }
       try {
         final response = await transport.fetch(
           endpoint!.resolve('/metrics'),
           method: 'POST',
+          cancel: cancel,
           headers: const {
             'content-type': 'application/json',
             'accept-encoding': 'identity',
@@ -126,11 +145,11 @@ final class AnalyticsService {
         );
         response.ensureOk();
       } catch (_) {
-        return AnalyticsReport(uploaded, await pending, true);
+        return AnalyticsReport(uploaded, await pending, !cancel.isCancelled);
       }
       await store.transaction(() async {
         final current = await store.get('metricsQueue', id);
-        if (current == null) return;
+        if (cancel.isCancelled || current == null) return;
         final delta = current.integer('count') - data.integer('count');
         await store.put(
           'metricsQueue',
@@ -138,6 +157,7 @@ final class AnalyticsService {
           delta > 0 ? {...current, 'count': delta} : null,
         );
       });
+      if (cancel.isCancelled) break;
       uploaded++;
     }
     return AnalyticsReport(uploaded, await pending, false);
@@ -157,14 +177,15 @@ final class AnalyticsService {
   }
 
   Future<void> _prune() async {
-    final threshold = now().toUtc().subtract(const Duration(days: 7));
+    final utc = now().toUtc();
+    final today = DateTime.utc(utc.year, utc.month, utc.day);
+    final threshold = today.subtract(const Duration(days: 6));
     for (final entry in (await store.list('metricsQueue')).entries) {
       final date = parseTime('${entry.value.str('date')}T00:00:00Z');
       if (!_valid(entry.value, entry.key) ||
           date == null ||
-          date.isBefore(
-            DateTime.utc(threshold.year, threshold.month, threshold.day),
-          )) {
+          date.isBefore(threshold) ||
+          date.isAfter(today)) {
         await store.put('metricsQueue', entry.key, null);
       }
     }

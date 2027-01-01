@@ -4,6 +4,8 @@
 
 ## 五端客户端
 
+iOS 的最低版本为 13.0。Runner 通过 CocoaPods 静态链接插件，以兼容后台刷新依赖的 TSBackgroundFetch.xcframework。CI 依次编译模拟器和未签名设备应用。
+
 [Native](../.github/workflows/native.yml) 响应客户端相关 PR、主线提交和手动运行。PR 验证 GitHub 生成的合并提交。手动运行勾选 `cold` 可跳过 Flutter、Pub 和 Gradle 缓存。五个任务各自检出事件 SHA，使用官方 Flutter 3.41.6、Dart 3.11.4 和仓库根 `pubspec.lock`，从 `apps/tidetrace` 执行 `flutter pub get --enforce-lockfile`。Linux 另跑配置脚本单测、格式、分析和 Flutter 测试。
 
 ### 编译时客户端配置

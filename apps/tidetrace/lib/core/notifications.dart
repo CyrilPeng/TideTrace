@@ -144,15 +144,35 @@ class ReminderController {
     if (!granted) {
       throw const UserProblem('未获得系统通知权限。阅读与关注不受影响，可在系统设置中允许通知后重试。');
     }
-    await store.put('reminders', story.key, {
-      'kind': 'change',
-      'revision': story.revision,
+    final claimed = await store.transaction(() async {
+      if (await store.get('following', story.key) == null ||
+          await store.get('gone/${story.space}', story.id) != null) {
+        throw const UserProblem('请先关注此资源，再开启变化提醒');
+      }
+      await store.put('reminders', story.key, {
+        'kind': 'change',
+        'revision': story.revision,
+      });
+      return await store.get('claims', story.key) != null;
     });
-    await _scheduleDeadline(story, quiet, false);
+    await _scheduleDeadline(story, quiet, claimed);
   }
 
   Future<void> disable(String key) async {
     await store.put('reminders', key, null);
+    await _cancel(key);
+  }
+
+  Future<void> cancelWithdrawn(Set<String> keys) async {
+    for (final key in keys) {
+      await _cancel(key);
+    }
+    if ((await store.ids('reminders')).isEmpty) {
+      await setBackgroundEnabled(false);
+    }
+  }
+
+  Future<void> _cancel(String key) async {
     try {
       await backend.cancel(key);
     } catch (_) {}
@@ -184,43 +204,44 @@ class ReminderController {
     try {
       await backend.scheduleDeadline(story, date);
     } catch (_) {}
+    if (await store.get('reminders', story.key) == null ||
+        await store.get('claims', story.key) != null) {
+      await cancelDeadline(story.key);
+    }
   }
 
   Future<void> synchronize(
     Edition edition,
-    Map<String, Json> previous,
+    Map<String, Json> reminders,
     Json settings,
     Map<String, Json> claims,
   ) async {
-    final current = await store.list('reminders');
-    for (final key in previous.keys.where((key) => !current.containsKey(key))) {
-      try {
-        await backend.cancel(key);
-      } catch (_) {}
-    }
     final quiet = QuietHours.fromSettings(settings);
-    final stories = {for (final story in edition.stories) story.key: story};
-    for (final entry in current.entries) {
-      if (!entry.key.startsWith('${edition.space}:')) continue;
-      final story = stories[entry.key];
-      if (story == null) {
-        await disable(entry.key);
-        continue;
-      }
+    for (final story in edition.stories) {
+      if (!reminders.containsKey(story.key)) continue;
+      final current = await store.get('reminders', story.key);
+      if (current == null) continue;
       await _scheduleDeadline(story, quiet, claims.containsKey(story.key));
-      if (story.revision <= entry.value.integer('revision') ||
-          quiet.contains(now())) {
+      final time = now();
+      if (story.revision <= current.integer('revision') ||
+          quiet.contains(time)) {
         continue;
       }
+      final claimed = {
+        ...current,
+        'kind': 'change',
+        'revision': story.revision,
+        'notified_at': stamp(time),
+      };
+      if (!await store.replaceReminder(story.key, current, claimed)) continue;
       try {
         await backend.showChange(story);
-        await store.put('reminders', story.key, {
-          ...entry.value,
-          'kind': 'change',
-          'revision': story.revision,
-          'notified_at': stamp(now()),
-        });
-      } catch (_) {}
+      } catch (_) {
+        await store.replaceReminder(story.key, claimed, current);
+      }
+      if (await store.get('reminders', story.key) == null) {
+        await _cancel(story.key);
+      }
     }
   }
 

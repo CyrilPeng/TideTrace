@@ -2,6 +2,9 @@ part of 'plugin_sdk.dart';
 
 final _digestPattern = RegExp(r'^[0-9a-f]{64}$');
 
+bool _allowsMarketId(String channel, String id) =>
+    channel != 'production' || !id.startsWith('demo.');
+
 final class MarketReview {
   MarketReview._(this._data, this.revision, this.actor, this.evidence);
 
@@ -75,6 +78,12 @@ final class MarketEntry {
       {'artifact', 'review'},
     );
     final manifest = PluginManifest._parse(json['manifest']);
+    _check(
+      _allowsMarketId(channel, manifest.id),
+      'ID',
+      '$field.manifest.id',
+      'demo.* 命名空间仅供测试市场使用',
+    );
     final status = json.str('status');
     _check(
       status == 'approved' || status == 'withdrawn',
@@ -274,6 +283,16 @@ final class _MarketIndex {
         'plugins',
         '撤回记录不可修改或恢复',
       );
+      if (!sameStatus && channel == 'production') {
+        final withdrawal = current.review!.revision;
+        _check(
+          withdrawal > entry.review!.revision &&
+              withdrawal >= previous.revision,
+          'REVIEW',
+          'plugins',
+          '撤回事件须晚于原批准事件和上一索引的全部历史',
+        );
+      }
     }
   }
 }
@@ -330,7 +349,8 @@ final class PluginMarket {
     if (id == null ||
         id.length > 80 ||
         !_idPattern.hasMatch(id) ||
-        _reservedId.hasMatch(id)) {
+        _reservedId.hasMatch(id) ||
+        !_allowsMarketId(channel, id)) {
       return null;
     }
     return id;

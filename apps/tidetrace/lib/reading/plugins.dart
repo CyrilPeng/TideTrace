@@ -13,19 +13,8 @@ class PluginsScreen extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final extensions = ref.watch(extensionProvider);
-    List<MarketEntry> latest(String channel) {
-      final versions = <String, MarketEntry>{};
-      for (final entry in extensions.host.entriesFor(channel)) {
-        final current = versions[entry.manifest.id];
-        if (current == null || _compareVersions(entry, current) > 0) {
-          versions[entry.manifest.id] = entry;
-        }
-      }
-      return versions.values.toList();
-    }
-
-    final testEntries = latest('test');
-    final productionEntries = latest('production');
+    final testEntries = extensions.host.listingsFor('test');
+    final productionEntries = extensions.host.listingsFor('production');
     return Screen(
       title: '功能插件',
       width: 900,
@@ -151,14 +140,18 @@ class PluginsScreen extends ConsumerWidget {
     );
   }
 
-  static int _compareVersions(MarketEntry left, MarketEntry right) {
-    final a = left.manifest.version.split('.').map(int.parse).toList();
-    final b = right.manifest.version.split('.').map(int.parse).toList();
-    for (var index = 0; index < 3; index++) {
-      final result = a[index].compareTo(b[index]);
-      if (result != 0) return result;
-    }
-    return 0;
+  static Future<void> _install(
+    BuildContext context,
+    WidgetRef ref,
+    MarketEntry entry, {
+    bool rollback = false,
+  }) async {
+    await perform(context, () async {
+      final plan = await ref
+          .read(extensionProvider)
+          .prepareEntry(entry, rollback: rollback);
+      if (context.mounted) await _consent(context, ref, plan);
+    });
   }
 
   static Future<void> _localFile(BuildContext context, WidgetRef ref) async {
@@ -352,7 +345,11 @@ class _MarketTile extends ConsumerWidget {
               child: FilledButton.tonal(
                 onPressed: candidates.isEmpty || entry.withdrawn
                     ? null
-                    : () => _install(context, ref, candidates.first),
+                    : () => PluginsScreen._install(
+                        context,
+                        ref,
+                        candidates.first,
+                      ),
                 child: Text(installed == null ? '核对并安装' : '检查升级'),
               ),
             ),
@@ -360,17 +357,6 @@ class _MarketTile extends ConsumerWidget {
         ),
       ),
     );
-  }
-
-  Future<void> _install(
-    BuildContext context,
-    WidgetRef ref,
-    MarketEntry entry,
-  ) async {
-    await perform(context, () async {
-      final plan = await ref.read(extensionProvider).prepareEntry(entry);
-      if (context.mounted) await PluginsScreen._consent(context, ref, plan);
-    });
   }
 }
 
@@ -382,6 +368,11 @@ class _InstalledTile extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final extensions = ref.watch(extensionProvider);
     final manifest = plugin.manifest;
+    final fallback = extensions.host.availableFor(plugin.channel)
+        ? extensions.host
+              .candidates(manifest.id, channel: plugin.channel, rollback: true)
+              .firstOrNull
+        : null;
     return Surface(
       border: true,
       child: Column(
@@ -404,7 +395,11 @@ class _InstalledTile extends ConsumerWidget {
               onSelected: (action) => perform(context, () async {
                 switch (action) {
                   case 'enable':
-                    await extensions.enable(plugin.key);
+                    await PluginsScreen._consent(
+                      context,
+                      ref,
+                      extensions.host.prepareEnable(plugin.key),
+                    );
                   case 'disable':
                     await extensions.disable(plugin.key);
                   case 'remove':
@@ -430,6 +425,17 @@ class _InstalledTile extends ConsumerWidget {
           ),
           OverflowBar(
             children: [
+              if (fallback != null)
+                TextButton.icon(
+                  onPressed: () => PluginsScreen._install(
+                    context,
+                    ref,
+                    fallback,
+                    rollback: true,
+                  ),
+                  icon: const Icon(Icons.restore),
+                  label: Text('回退至 ${fallback.manifest.version}'),
+                ),
               if (manifest.kind == 'theme')
                 TextButton.icon(
                   onPressed: plugin.enabled

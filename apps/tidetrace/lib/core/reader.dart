@@ -35,7 +35,6 @@ class ReaderModel extends ChangeNotifier {
     DateTime Function()? clock,
     ReminderBackend? reminderBackend,
   }) : now = clock ?? DateTime.now,
-       service = ReadingService(store, transport),
        reminders = ReminderController(
          store,
          reminderBackend ?? SystemReminderBackend(),
@@ -44,7 +43,11 @@ class ReaderModel extends ChangeNotifier {
 
   final LocalStore store;
   final Transport transport;
-  final ReadingService service;
+  late final ReadingService service = ReadingService(
+    store,
+    transport,
+    onRemindersRemoved: reminders.cancelWithdrawn,
+  );
   late final FeedService feeds = FeedService(store, transport);
   final ReaderConfig config;
   final DateTime Function() now;
@@ -202,7 +205,6 @@ class ReaderModel extends ChangeNotifier {
         !_refreshing.add(channel)) {
       return;
     }
-    final previousReminders = Map<String, Json>.from(entries('reminders'));
     var refreshed = false;
     _failures.remove(channel);
     _emit();
@@ -230,7 +232,7 @@ class ReaderModel extends ChangeNotifier {
         if (current != null) {
           await reminders.synchronize(
             current,
-            previousReminders,
+            entries('reminders'),
             settings,
             entries('claims'),
           );
@@ -364,8 +366,14 @@ class ReaderModel extends ChangeNotifier {
   Future<void> put(String bucket, String key, Json? data) =>
       write([Mutation(bucket, key, data)]);
   Future<void> configure(Json fields) => _serialize(() async {
-    final next = {...settings, ...fields};
-    await _write([Mutation('settings', 'reader', next)]);
+    final next = await store.transaction(() async {
+      final current = await store.get('settings', 'reader');
+      final updated = {...?current, ...fields};
+      await store.put('settings', 'reader', updated);
+      return updated;
+    });
+    _records['settings']?['reader'] = next;
+    _emit();
     if (fields['refresh'] == false) service.cancel(primary);
     if (fields.containsKey('quietStart') || fields.containsKey('quietEnd')) {
       await reminders.reschedule(_editions.values, settings, entries('claims'));

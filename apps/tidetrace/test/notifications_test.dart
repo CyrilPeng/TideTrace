@@ -21,6 +21,8 @@ import 'edition_test.dart' show sample;
 class FakeReminderBackend implements ReminderBackend {
   final _opens = StreamController<NotificationTarget>.broadcast();
   final shown = <Story>[];
+  final visible = <String>{};
+  Future<void> Function()? beforeShow;
   final scheduled = <String, DateTime>{};
   final cancelled = <String>[];
   final background = <bool>[];
@@ -46,7 +48,11 @@ class FakeReminderBackend implements ReminderBackend {
   Future<bool> requestPermission() async => granted;
 
   @override
-  Future<void> showChange(Story story) async => shown.add(story);
+  Future<void> showChange(Story story) async {
+    shown.add(story);
+    await beforeShow?.call();
+    visible.add(story.key);
+  }
 
   @override
   Future<void> scheduleDeadline(Story story, DateTime date) async {
@@ -61,6 +67,7 @@ class FakeReminderBackend implements ReminderBackend {
   @override
   Future<void> cancel(String key) async {
     cancelled.add(key);
+    visible.remove(key);
     scheduled.remove(key);
   }
 
@@ -77,6 +84,7 @@ class EditionTransport implements Transport {
   EditionTransport(this.data);
 
   Json data;
+  int? detailsStatus;
 
   @override
   Future<Download> fetch(
@@ -94,6 +102,8 @@ class EditionTransport implements Transport {
       result = data.record('home');
     } else if (address.path.endsWith('/withdrawals.json')) {
       result = data.record('withdrawals');
+    } else if (address.path.startsWith('/v1/items/') && detailsStatus != null) {
+      return Download(detailsStatus!, utf8.encode('{}'));
     } else {
       throw StateError('Unexpected address: $address');
     }
@@ -122,7 +132,7 @@ Json advancedEdition(Json source, String id) {
 }
 
 Future<(ReaderModel, FakeReminderBackend, EditionTransport, Story)>
-reminderFixture() async {
+reminderFixture({bool enabled = true}) async {
   final origin = Uri.parse('https://api.tidetrace.example');
   final store = LocalStore.memory();
   final initial = Edition.parse(
@@ -146,7 +156,7 @@ reminderFixture() async {
   addTearDown(model.dispose);
   await model.initialize(timers: false);
   await model.configure({'quietStart': 0, 'quietEnd': 0});
-  await model.setReminder(story, true);
+  if (enabled) await model.setReminder(story, true);
   return (model, backend, transport, story);
 }
 
@@ -248,6 +258,124 @@ void main() {
       expect(backend.cancelled, contains(story.key));
     },
   );
+
+  test('claiming before enabling keeps only change reminders', () async {
+    final (model, backend, transport, story) = await reminderFixture(
+      enabled: false,
+    );
+    await model.toggle('claims', story);
+    await model.setReminder(story, true);
+    expect(backend.scheduled, isEmpty);
+    transport.data = advancedEdition(transport.data, story.id);
+    await model.refresh();
+    expect(backend.shown.single.revision, 3);
+  });
+
+  test('withdrawal cancels notifications even if the home fails', () async {
+    final (model, backend, transport, story) = await reminderFixture();
+    transport.data.record('withdrawals')['entries'] = [
+      {'id': story.id, 'revision': 3, 'reason': '已撤回'},
+    ];
+    transport.data.record('home')['sequence'] = 0;
+    await model.refresh();
+    expect(model.failure(officialSpace), isNotNull);
+    expect(model.has('reminders', story.key), isFalse);
+    expect(backend.cancelled, [story.key]);
+    expect(backend.scheduled, isEmpty);
+  });
+
+  test('detail 404 keeps the reminder and 410 cancels it', () async {
+    final (model, backend, transport, story) = await reminderFixture();
+    await model.store.put('articles', story.key, story.metadata.toJson());
+    transport.detailsStatus = 404;
+    await expectLater(
+      model.detail(story.metadata),
+      throwsA(isA<UserProblem>()),
+    );
+    expect(backend.cancelled, isEmpty);
+    expect(backend.scheduled, contains(story.key));
+    transport.detailsStatus = 410;
+    await expectLater(
+      model.detail(story.metadata),
+      throwsA(isA<UserProblem>()),
+    );
+    expect(model.has('reminders', story.key), isFalse);
+    expect(backend.cancelled, [story.key]);
+    expect(backend.scheduled, isEmpty);
+  });
+
+  test('missing from one home keeps follow, deadline and revision', () async {
+    final (model, backend, transport, story) = await reminderFixture();
+    final next = advancedEdition(transport.data, 'signal');
+    final home = next.record('home');
+    home['items'] = home
+        .objects('items')
+        .where((card) => card['id'] != story.id)
+        .toList();
+    transport.data = next;
+    await model.refresh();
+    expect(model.issue!.sequence, 43);
+    expect(model.has('following', story.key), isTrue);
+    expect(model.record('reminders', story.key)?.integer('revision'), 2);
+    expect(backend.scheduled, contains(story.key));
+    expect(backend.cancelled, isEmpty);
+    transport.data = advancedEdition(
+      advancedEdition(sample(), 'signal'),
+      story.id,
+    );
+    await model.refresh();
+    expect(backend.shown.single.revision, 3);
+  });
+
+  test('concurrent refreshes respect cancellation and deduplicate', () async {
+    final (model, backend, transport, story) = await reminderFixture();
+    final background = ReminderController(
+      model.store,
+      backend,
+      clock: model.now,
+    );
+    transport.data = advancedEdition(transport.data, story.id);
+    final edition = await model.service.refresh(
+      officialSpace,
+      model.config.readingOrigin,
+    );
+    final entered = Completer<void>();
+    final release = Completer<void>();
+    backend.beforeShow = () async {
+      if (!entered.isCompleted) entered.complete();
+      await release.future;
+    };
+    final pending = background.synchronize(
+      edition,
+      model.entries('reminders'),
+      model.settings,
+      model.entries('claims'),
+    );
+    try {
+      await entered.future.timeout(const Duration(seconds: 3));
+      await model.refresh().timeout(const Duration(seconds: 3));
+      expect(backend.shown, hasLength(1));
+      await model.setReminder(story, false).timeout(const Duration(seconds: 3));
+    } finally {
+      release.complete();
+      await pending;
+    }
+    expect(await model.store.get('reminders', story.key), isNull);
+    expect(backend.visible, isEmpty);
+    expect(backend.scheduled, isEmpty);
+  });
+
+  test('a failed change notification can be retried', () async {
+    final (model, backend, transport, story) = await reminderFixture();
+    transport.data = advancedEdition(transport.data, story.id);
+    backend.beforeShow = () async => throw StateError('unavailable');
+    await model.refresh();
+    expect(model.record('reminders', story.key)?.integer('revision'), 2);
+    backend.beforeShow = null;
+    await model.refresh();
+    expect(backend.visible, contains(story.key));
+    expect(model.record('reminders', story.key)?.integer('revision'), 3);
+  });
 
   test('permission denial preserves reading and following state', () async {
     final origin = Uri.parse('https://api.tidetrace.example');
