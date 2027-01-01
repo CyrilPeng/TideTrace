@@ -1,0 +1,512 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>潮迹 · TideTrace 外观对照</title>
+<style>
+:root {
+  --chalk: #f0f3f4; --paper: #fff; --ink: #14242a; --slate: #52636a;
+  --teal: #006a67; --foam: #a3f1e7; --mist: #e0efec; --rule: #ccd6d7;
+  --blue: #0064cd; --ruby: #9d382a; --night: #101419; --silver: #acb9c0;
+  --work: var(--chalk); --panel: var(--paper); --main: var(--ink); --muted: var(--slate);
+  --line: var(--rule); --active: var(--teal); --shadow: 0 12px 36px #192f3912,0 1px 3px #192f3912;
+  --sans: -apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Noto Sans SC","Microsoft YaHei",sans-serif;
+  --serif: Georgia,"Songti SC",SimSun,serif;
+  color-scheme: light;
+}
+:root[data-dark] {
+  color-scheme: dark;
+  --work: #101316; --panel: #23292e; --main: #f1f5f6; --muted: var(--silver);
+  --line: #3a4448; --active: var(--foam); --shadow: 0 10px 40px #0003;
+}
+* { box-sizing: border-box; }
+body { margin: 0; color: var(--main); background: var(--work); font: 15px/1.5 var(--sans); }
+button,select { color: inherit; font: inherit; cursor: pointer; background: transparent; border: 0; padding: 0; }
+button { text-align: inherit; -webkit-tap-highlight-color: transparent; }
+button:active { opacity: .68; }
+button:focus-visible,select:focus-visible,input:focus-visible { outline: 3px solid var(--active); outline-offset: -3px; }
+h1,h2,h3,p { margin: 0; }
+strong,h2,h3 { font-weight: 650; }
+i { display: inline-block; width: 22px; height: 22px; background: currentColor; mask: var(--glyph) center/contain no-repeat; flex: none; }
+i[data-icon="tide"] { color: var(--active); width: 32px; height: 32px; }
+main { width: min(892px,100% - 44px); margin: auto; }
+header,.brand,.options,.tools,.theme,.appbar,.row,.meta,.section,.stack,.action,.back,.pill { display: flex; align-items: center; }
+header,.theme,.appbar,.row,.section { justify-content: space-between; }
+header { min-height: 78px; gap: 18px; border-bottom: 1px solid var(--line); }
+.brand { gap: 9px; font-weight: 720; font-size: 19px; letter-spacing: -.45px; }
+.brand small { font-weight: 500; font-size: 14px; color: var(--muted); border-left: 1px solid var(--line); padding-left: 12px; margin-left: 3px; letter-spacing: .04em; }
+.options { background: color-mix(in srgb,var(--line) 50%,transparent); padding: 4px; border-radius: 12px; }
+.options button { color: var(--muted); width: 72px; padding: 7px 0; text-align: center; font-size: 14px; font-weight: 550; border-radius: 9px; }
+.options [aria-pressed="true"] { background: var(--panel); color: var(--main); box-shadow: 0 1px 4px #001e2721; }
+[data-dark] .options [aria-pressed="true"] { background: var(--slate); color: var(--paper); }
+.tools { gap: 5px; }
+.tools button { display: flex; align-items: center; gap: 6px; padding: 10px; border-radius: 10px; font-size: 14px; }
+.tools button[aria-pressed="true"] { background: var(--active); color: var(--work); }
+.tools i,.action i { width: 19px; height: 19px; }
+.compare { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: clamp(20px,4vw,48px); }
+.theme { gap: 10px; padding: 7px 4px; min-height: 64px; font-size: 13px; color: var(--muted); }
+.theme label { position: relative; display: flex; align-items: center; color: var(--main); }
+.theme select { appearance: none; font-weight: 650; font-size: 17px; min-height: 46px; padding: 3px 28px 3px 0; }
+.theme option { background-color: var(--panel); }
+.theme i { position: absolute; right: 0; width: 18px; pointer-events: none; }
+.device {
+  --accent: var(--teal); --on-accent: var(--paper); --bg: #f6faf9; --surface: var(--paper);
+  --tone: var(--mist); --selected: #b5eee5; --fg: #162423; --subtle: #4c605e; --border: #d5e1df;
+  --card-bg: var(--tone); --nav-bg: #e9f2f0; --curve: 24px; --pad: 18px; --gap: 16px;
+  --image-height: 158px; --headline: 22px; --title-font: var(--sans); --copy: 17px;
+  border-radius: 28px; box-shadow: var(--shadow); outline: 1px solid color-mix(in srgb,var(--line) 65%,transparent);
+  background: var(--bg); color: var(--fg); position: relative; overflow: hidden; isolation: isolate;
+  height: clamp(538px,100dvh - 178px,916px); display: flex; flex-direction: column;
+}
+[data-dark] .device { --bg: #101c1c; --surface: #1b2929; --fg: #e6f1ef; --subtle: #b0c5c3; --border: #364b49; --accent: #86e2d6; --on-accent: #003734; --tone: #213636; --selected: #184d49; --nav-bg: #182725; }
+.viewport { flex: 1; min-height: 0; overflow: auto; scrollbar-width: none; overscroll-behavior: contain; padding: 0 var(--pad) 22px; }
+.viewport::-webkit-scrollbar { display: none; }
+.appbar { min-height: 64px; margin: 0 -10px 0 0; }
+h1 { font-size: 25px; font-weight: 700; line-height: 1.3; display: flex; align-items: center; gap: 8px; letter-spacing: -.04em; }
+h1 i[data-icon="tide"] { width: 30px; height: 30px; color: var(--accent); }
+.stack { gap: 2px; }
+.icon,.back { display: inline-flex; align-items: center; justify-content: center; min-height: 48px; min-width: 48px; border-radius: 50%; position: relative; }
+.icon i { width: 23px; height: 23px; }
+.tabs { display: flex; border-bottom: 1px solid var(--border); margin: -2px calc(-1 * var(--pad)) var(--gap); padding: 0 4px; }
+.tabs button { position: relative; text-align: center; font-weight: 500; flex: 1; color: var(--subtle); height: 48px; font-size: 15px; }
+.tabs [aria-pressed="true"] { color: var(--accent); font-weight: 700; }
+.tabs [aria-pressed="true"]::after { content: ''; position: absolute; inset: auto 23% 0; height: 3px; background: currentColor; border-radius: 4px 4px 0 0; }
+.cover { display: block; border-radius: var(--curve); overflow: hidden; background: var(--card-bg); width: 100%; }
+.photo { position: relative; height: var(--image-height); background: var(--night); isolation: isolate; overflow: hidden; }
+.photo canvas { width: 100%; height: 100%; display: block; object-fit: cover; }
+.pill { gap: 5px; font-weight: 600; padding: 6px 11px; border-radius: 22px; font-size: 12px; }
+.photo .pill { position: absolute; left: 13px; top: 13px; color: white; background: #0a1e30ab; backdrop-filter: blur(10px); }
+.pill i,.meta i { width: 16px; height: 16px; }
+.lead { padding: 14px 17px 15px; }
+h2 { font: 680 var(--headline)/1.38 var(--title-font); text-wrap: pretty; letter-spacing: -.02em; }
+.meta { color: var(--subtle); gap: 7px; font-size: 12px; margin-top: 9px; flex-wrap: wrap; }
+.meta b { display: flex; align-items: center; gap: 1px; margin-left: auto; color: var(--accent); font-weight: 650; }
+.section { margin-top: 23px; margin-bottom: 4px; }
+h3 { font: 680 19px/1.4 var(--title-font); }
+.section span,.note { font-size: 12px; color: var(--subtle); }
+.row { width: 100%; border-bottom: 1px solid var(--border); padding: min(var(--gap),13px) 0; gap: 14px; }
+.row:last-child { border: none; }
+.row h3 { font-size: var(--copy); font-weight: 590; line-height: 1.45; text-wrap: pretty; }
+.row .meta { margin-top: 7px; }
+.thumb { flex: 0 0 84px; height: 72px; position: relative; display: grid; place-items: center; overflow: hidden; border-radius: calc(var(--curve) * .55); }
+.chip { background: repeating-linear-gradient(47deg,transparent 0 4px,#74ddf426 5px 6px),linear-gradient(145deg,#92c9dd,#1f5d88 46%,#072f56); }
+.chip::after { content: 'ai'; transform: rotate(-20deg) skewX(7deg); font: 620 20px/1 var(--sans); color: white; letter-spacing: -1px; text-align: center; padding: 6px 10px 8px; background: linear-gradient(125deg,#526f8a,#0c213f 46%,#28526e); border: 2px solid #a6daee; box-shadow: 0 0 0 3px #143757,0 0 0 5px #8ac0d8,0 6px 1px 6px #193c6c,0 12px 14px #021823aa; }
+.ink { background: linear-gradient(32deg,#d6a378,#f8deb5); }
+.ink::after { content: ''; width: 48px; height: 67px; border: 4px solid #2c2922; transform: rotate(18deg) translate(5px,6px); border-radius: 6px; background: linear-gradient(150deg,#e8e3cf 34%,transparent 34% 62%,#e8e3cf 62%),linear-gradient(44deg,#27423e 46%,transparent 46%),linear-gradient(-42deg,#698373 40%,#b7c3b4 40%); box-shadow: -7px 8px 12px #51321255; }
+.wave { background: repeating-radial-gradient(ellipse at 90% 100%,#76c8bd 0 1px,transparent 2px 6px),linear-gradient(130deg,#5fae9c,#004f53); }
+.end { padding: 17px 0; text-align: center; font-size: 13px; color: var(--subtle); }
+nav { display: flex; flex: none; background: var(--nav-bg); padding: 9px 5px 10px; position: relative; }
+nav button { text-align: center; display: grid; flex: 1; justify-items: center; gap: 4px; color: var(--subtle); font-size: 12px; font-weight: 500; }
+nav span { display: grid; place-items: center; height: 32px; width: min(90%,62px); border-radius: 28px; }
+nav button[aria-current] { color: var(--accent); font-weight: 700; }
+nav button[aria-current] span { background: var(--selected); }
+nav i { height: 23px; width: 23px; }
+.back { font-size: 16px; font-weight: 600; gap: 12px; margin-left: -6px; }
+.back i { width: 24px; }
+.action { border-radius: 24px; background: var(--accent); color: var(--on-accent); justify-content: center; gap: 6px; min-height: 48px; font-weight: 600; padding: 8px 19px; font-size: 15px; }
+.action[aria-pressed="true"] { background: var(--tone); color: var(--accent); }
+.focus { margin-top: var(--gap); border-radius: var(--curve); padding: var(--pad); background: var(--card-bg); }
+.focus p,.step p,.body { line-height: 1.65; margin-top: 8px; }
+.focus strong,.step time { color: var(--accent); }
+.focus .meta { margin: 8px 0 0; }
+.steps { padding: 4px 0; }
+.step { padding: 0 0 21px 24px; margin-left: 6px; position: relative; }
+.step:not(:last-child)::before { content: ''; position: absolute; inset: 10px auto -7px 0; border-left: 2px solid var(--border); }
+.step::after { content: ''; width: 9px; height: 9px; border-radius: 50%; background: var(--bg); border: 2px solid var(--accent); position: absolute; inset: 5px auto auto -6px; }
+.step:first-child::after { background: var(--accent); }
+.step time { font-size: 13px; font-weight: 600; }
+.step p { margin: 3px 0; font-size: 16px; }
+.focus .row { padding: 0; border: 0; align-items: start; }
+.focus .stat { font-size: 27px; letter-spacing: -.03em; font-weight: 700; margin-top: 6px; }
+.focus .action { margin-top: min(var(--gap),12px); width: 100%; }
+.side { color: var(--accent); font-size: 13px; font-weight: 600; }
+article .section { margin-bottom: 14px; }
+.body { font-size: 18px; line-height: 1.65; }
+input { display: block; width: 100%; border-radius: 15px; padding: 12px 16px; font: inherit; color: var(--fg); background: var(--tone); border: 1px solid var(--border); }
+.device[data-style="apple"] {
+  --bg: #f3f4f8; --fg: #16171a; --subtle: #5d626d; --border: #dfe0e5; --accent: var(--blue); --selected: transparent; --tone: #e1edf9;
+  --card-bg: var(--surface); --curve: 18px; --pad: 16px; --image-height: 162px; --headline: 23px;
+  --nav-bg: color-mix(in srgb,var(--surface) 85%,transparent);
+}
+[data-dark] .device[data-style="apple"] { --bg: #08090a; --surface: #1c1d20; --fg: #fafafa; --subtle: #b3b4bd; --border: #3e4247; --accent: #6cb7ff; --tone: #133459; --on-accent: #0b1c32; }
+[data-style="apple"] h1 { font-size: 32px; font-weight: 760; }
+[data-style="apple"] .appbar { margin: 3px 0 0 4px; min-height: 76px; }
+[data-style="apple"] .icon { color: var(--accent); background: radial-gradient(circle,var(--surface) 56%,transparent 58%); }
+[data-style="apple"] .tabs { background: color-mix(in srgb,var(--fg) 8%,transparent); border-radius: 12px; padding: 3px; margin: 0 0 var(--gap); border: none; }
+[data-style="apple"] .tabs button { height: 48px; color: var(--fg); font-size: 14px; border-radius: 9px; }
+[data-style="apple"] .tabs [aria-pressed="true"] { background: var(--surface); box-shadow: 0 1px 5px #0002; }
+[data-style="apple"] .tabs button::after { display: none; }
+[data-style="apple"] .list { background: var(--surface); border-radius: var(--curve); padding: 0 15px; }
+[data-style="apple"] .section { padding: 0 4px; margin: 20px 0 10px; }
+[data-style="apple"] .section h3 { font-size: 21px; }
+[data-style="apple"] nav { margin: 8px 12px 10px; border-radius: 35px; padding: 5px 6px; backdrop-filter: blur(24px) saturate(170%); box-shadow: 0 4px 24px #0917261f, inset 0 0 0 1px #ffffff38; }
+[data-style="apple"] nav button { gap: 1px; padding: 3px 0; border-radius: 38px; font-size: 11px; }
+[data-style="apple"] nav span { background: none; height: 30px; }
+[data-style="apple"] nav button[aria-current] { background: color-mix(in srgb,var(--accent) 10%,transparent); }
+[data-style="apple"] .back { color: var(--accent); gap: 4px; }
+.device[data-style="plain"] { --accent: var(--fg); --on-accent: var(--bg); --bg: var(--panel); --fg: var(--main); --card-bg: var(--bg); --subtle: var(--muted); --border: var(--line); --curve: 5px; --nav-bg: var(--bg); --selected: transparent; --gap: 20px; --image-height: 124px; --headline: 21px; }
+[data-style="plain"] .lead,[data-style="press"] .lead { padding: 14px 0 0; }
+[data-style="plain"] .thumb { display: none; }
+[data-style="plain"] .focus,[data-style="press"] .focus { padding: 14px 0; border-block: 1px solid var(--border); }
+[data-style="plain"] nav,[data-style="press"] nav { border-top: 1px solid var(--border); }
+.device[data-style="press"] { --bg: #faf5eb; --fg: #271d17; --subtle: #695b50; --border: #cfc1b1; --card-bg: var(--bg); --accent: var(--ruby); --tone: #efddd2; --selected: transparent; --curve: 0px; --title-font: var(--serif); --nav-bg: var(--bg); --image-height: 185px; --headline: 25px; }
+[data-dark] .device[data-style="press"] { --bg: #211b17; --fg: #f7ead7; --subtle: #c8bba9; --border: #5e493a; --accent: #ffb89a; --tone: #49352d; --on-accent: #422013; }
+[data-style="press"] h1 { font-family: var(--serif); font-size: 30px; }
+[data-style="press"] .tabs { border-block: 1px solid var(--fg); margin-inline: 0; }
+[data-style="press"] .section { border-top: 2px solid var(--fg); padding-top: 12px; color: var(--accent); }
+[data-style="press"] .photo .pill,[data-style="press"] .action { border-radius: 0; }
+.device[data-style="desk"] { --curve: 8px; --image-height: 112px; --headline: 20px; --copy: 16px; --gap: 12px; --pad: 14px; --accent: #3c48a0; --border: #cfd3de; --bg: #f3f5fb; --selected: #dce3ff; --nav-bg: var(--surface); --tone: #e0e6fa; --card-bg: var(--surface); }
+[data-dark] .device[data-style="desk"] { --accent: #c0c8ff; --border: #434969; --bg: #181b27; --surface: #24283a; --selected: #3b4571; --tone: #3b4571; --on-accent: #161f45; }
+[data-style="desk"] .cover,[data-style="desk"] .focus,[data-style="desk"] nav { border: 1px solid var(--border); }
+[data-style="desk"] .tabs { margin-inline: 0; padding: 0; gap: 4px; border: 0; }
+[data-style="desk"] .tabs button { height: 48px; border-radius: 8px; }
+[data-style="desk"] .tabs [aria-pressed="true"] { background: var(--selected); }
+[data-style="desk"] .tabs button::after { display: none; }
+[data-style="desk"] .row h3 { font-weight: 600; }
+[data-style="desk"] .note,[data-style="desk"] .meta { font-variant-numeric: tabular-nums; }
+[data-style="desk"] .thumb { flex-basis: 64px; height: 54px; }
+[data-style="desk"] .action,[data-style="desk"] nav span { border-radius: 7px; }
+[data-compact] .compare .device { --image-height: 100px; --gap: 10px; --copy: 15px; --headline: 19px; }
+[data-compact] .thumb { display: none; }
+[data-compact] .section { margin: 14px 0 6px; }
+[data-compact] .lead { padding-block: 10px; }
+[data-compact] .meta { margin-top: 5px; }
+[data-compact] .step { padding-bottom: 12px; }
+[data-compact] .focus { padding-block: 10px; }
+.device .appbar + .section { margin-top: 4px; }
+@media(max-width:790px) {
+  main { width: min(100% - 24px,446px); }
+  .compare { grid-template-columns: minmax(0,1fr); }
+  .sample:last-child { display: none; }
+  header { gap: 4px; min-height: 60px; }
+  .brand { display: none; }
+  .options { flex: 1; }
+  .options button { flex: 1; width: auto; }
+  .tools button { padding: 8px; gap: 4px; }
+  .theme { min-height: 46px; padding-block: 1px; }
+  .device { height: clamp(475px,100dvh - 120px,920px); border-radius: 22px; }
+}
+@media(max-width:390px) {
+  .tools button { padding: 8px 6px; }
+  .tools i { display: none; }
+  .compare .device { --pad: 13px; --headline: 20px; }
+  .theme select { font-size: 15px; }
+  .thumb { flex-basis: 63px; height: 60px; }
+  .meta { gap: 4px; }
+  .lead { padding-inline: 12px; }
+}
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <div class="brand"><i data-icon="tide"></i>TideTrace <small>外观对照</small></div>
+    <div class="options" role="group" aria-label="同步切换样刊页面">
+      <button data-page="home">首页</button><button data-page="event">事件</button><button data-page="deals">福利</button>
+    </div>
+    <div class="tools">
+      <button data-mode="compact" aria-pressed="false"><i data-icon="rows"></i>紧凑</button>
+      <button data-mode="dark" aria-pressed="false"><i data-icon="moon"></i>深色</button>
+    </div>
+  </header>
+  <div class="compare"></div>
+</main>
+<template id="sample">
+  <section class="sample">
+    <div class="theme"><label><select>
+      <option value="material">Material Design 3</option><option value="apple">Apple 风格</option>
+      <option value="plain">极简阅读</option><option value="press">数字杂志</option><option value="desk">信息工具</option>
+    </select><i data-icon="down"></i></label><span>虚构样刊</span></div>
+    <div class="device"><div class="viewport" tabindex="0"></div><nav aria-label="样刊导航"></nav></div>
+  </section>
+</template>
+<script>
+const glyphs = {
+  tide: 'M2 9 C6 9 6 4 10 5 S15 12 22 5 M2 14 C6 14 6 9 10 10 S15 17 22 10 M2 19 C6 19 6 14 10 15 S15 22 22 15',
+  rows: 'M4 6 H20 M4 12 H20 M4 18 H20',
+  moon: 'M20.8 14.7 A9.3 9.3 0 0 1 9.3 3.2 A9 9 0 0 0 20.8 14.7 Z',
+  down: 'M5 9 L12 16 L19 9',
+  next: 'M9 6 L15 12 L9 18',
+  back: 'M15 5 L8 12 L15 19',
+  home: 'M3.5 10 L12 3 L20.5 10 V20 Q20.5 21 19 21 H15 V14 H9 V21 H5 Q3.5 21 3.5 20 Z',
+  subs: 'M4 4 Q19 4 20 20 M4 10 Q13 10 14 20 M5 17 a1.6 1.6 0 1 0 0.1 0',
+  deals: 'M4 11 V21 H20 V11 M2.5 7.5 H21.5 V11 H2.5 Z M12 7.5 V21 M12 7.5 C0 8 6 -4 12 7.5 C24 8 18 -4 12 7.5 Z',
+  find: 'M21.5 12 A9.5 9.5 0 1 1 2.5 12 A9.5 9.5 0 1 1 21.5 12 Z M16.5 7.5 L13.8 13.8 L7.5 16.5 L10.2 10.2 Z',
+  mine: 'M16 7 A4 4 0 1 1 8 7 A4 4 0 1 1 16 7 Z M4 21 Q4 14 12 14 Q20 14 20 21 Z',
+  search: 'M17.8 10.3 A7.5 7.5 0 1 1 2.8 10.3 A7.5 7.5 0 1 1 17.8 10.3 Z M16 16 L21 21',
+  bell: 'M5.5 11 Q5.5 4.5 12 4 Q18.5 4.5 18.5 11 Q18.5 15 21 17 H3 Q5.5 15 5.5 11 M9.5 20 Q12 23 14.5 20 M12 2 V4',
+  plus: 'M4 12 H20 M12 4 V20',
+  check: 'M4 12 L10 18 L20 6',
+  event: 'M2 13 H6 L10 4 L14 20 L18 11 H22'
+};
+const sheet = document.createElement('style');
+document.head.append(sheet);
+for (const [name, path] of Object.entries(glyphs)) {
+  const symbol = document.createElement('canvas');
+  symbol.width = symbol.height = 96;
+  const pen = symbol.getContext('2d');
+  pen.scale(4, 4);
+  pen.lineCap = pen.lineJoin = 'round';
+  pen.lineWidth = name === 'tide' ? 2.8 : 1.8;
+  pen.stroke(new Path2D(path));
+  sheet.sheet.insertRule('i[data-icon="' + name + '"]{--glyph:url(' + symbol.toDataURL() + ')}');
+}
+function createCover() {
+  const art = document.createElement('canvas');
+  art.width = 1200;
+  art.height = 560;
+  const pen = art.getContext('2d');
+  let seed = 77;
+  function random() {
+    seed = (seed * 16807) % 2147483647;
+    return seed / 2147483647;
+  }
+  const sky = pen.createLinearGradient(0,0,0,500);
+  ['#031128','#0c3054','#477692','#e3b9a1','#ffba79'].forEach((color,index)=>sky.addColorStop([0,.43,.72,.87,1][index],color));
+  pen.fillStyle = sky;
+  pen.fillRect(0,0,1200,560);
+  function glow(left,top,radius,color) {
+    const light = pen.createRadialGradient(left,top,0,left,top,radius);
+    light.addColorStop(0,color);
+    light.addColorStop(1,'transparent');
+    pen.fillStyle = light;
+    pen.fillRect(left-radius,top-radius,2*radius,2*radius);
+  }
+  for(let point=0;point<390;point++) {
+    pen.fillStyle='rgba(254,244,228,' + (.18+random()*.67) + ')';
+    const size=.6+random()*2;
+    pen.fillRect(random()*1200, random()*340,size,size);
+  }
+  pen.globalCompositeOperation='lighter';
+  glow(655,218,360,'#92b8d5');
+  glow(655,218,166,'#ffe4b3');
+  for(let ray=0;ray<2300;ray++) {
+    const angle = random()*Math.PI*2;
+    const length = 90 + random()*(52 + 36*Math.cos(6*angle));
+    pen.strokeStyle='rgba(255,232,195,' + random()*.07 + ')';
+    pen.lineWidth = 1 + random()*2;
+    pen.beginPath();
+    pen.moveTo(655,218);
+    pen.lineTo(655+length*Math.cos(angle),218+length*Math.sin(angle));
+    pen.stroke();
+  }
+  pen.globalCompositeOperation='source-over';
+  pen.fillStyle='#07182c';
+  pen.beginPath();
+  pen.arc(655,218,80,0,2*Math.PI);
+  pen.fill();
+  pen.strokeStyle='#fff6c2';
+  pen.lineWidth=3;
+  pen.stroke();
+  pen.globalCompositeOperation='lighter';
+  glow(716,270,64,'#ffad44');
+  glow(716,270,32,'#fff9d1');
+  pen.globalCompositeOperation='source-over';
+  const sea = pen.createLinearGradient(0,420,0,560);
+  sea.addColorStop(0,'#bca4a0');
+  sea.addColorStop(.4,'#436884');
+  sea.addColorStop(1,'#14304f');
+  pen.fillStyle=sea;
+  pen.fillRect(0,420,1200,140);
+  for(let ripple=0;ripple<4400;ripple++) {
+    const left=random()*1200;
+    const top=random()*140;
+    pen.fillStyle=Math.abs(left-690)<random()*(100+top) ? '#ffcd905a' : '#03264540';
+    pen.fillRect(left,420+top,random()*40,random()*2);
+  }
+  function ridge(start,end,base,height,color) {
+    pen.beginPath();
+    pen.moveTo(start,560);
+    let drift=0;
+    for(let position=0;position<=800;position++) {
+      drift=drift*.962+(random()-.5)*6;
+      const fraction=position/800;
+      const depth=(1-fraction)*height*(1+.18*Math.sin(fraction*14)+.05*Math.cos(fraction*43));
+      pen.lineTo(start+(end-start)*fraction,base-depth+drift);
+    }
+    pen.lineTo(end,560);
+    pen.closePath();
+    pen.fillStyle=color;
+    pen.fill();
+  }
+  ridge(0,596,425,112,'#40516b');
+  ridge(1200,747,422,77,'#53617a');
+  ridge(1200,845,442,132,'#243f59');
+  ridge(0,429,468,151,'#152e47');
+  ridge(0,275,518,152,'#091e33');
+  return art;
+}
+const cover = createCover();
+const navItems = {home:'首页',subs:'订阅',deals:'福利',find:'发现',mine:'我的'};
+const channels = ['精选','热榜','科技','AI','开源'];
+const stories = [
+  ['event','月影掠过北大西洋，首批日全食影像陆续公布','观星手记','12 分钟前','wave'],
+  ['deals','潮生 AI 开放免费接口，每日可用 100 万 Tokens','福利雷达','26 分钟前','chip'],
+  ['reader','给旧墨水屏一个新用途，开源阅读器支持离线排版','开源周刊','48 分钟前','ink'],
+  ['sea','一张听得见的海图，记录沿岸鲸群的迁徙路线','海岸研究所','1 小时前','wave']
+];
+const progress = [
+  ['18:42','两座沿海观测站公布首批影像，记录了月影越过海面的过程。','北岸天文台 · 影像公报'],
+  ['18:16','云层短暂散开，海上观测团队拍下了日冕外缘的细节。','海上观测组 · 现场记录'],
+  ['16:20','沿岸三个观测点开始同步记录，准备拼接月影移动的完整轨迹。','观星手记 · 观测计划']
+];
+const samples = [];
+const following = new Set();
+let page = 'home';
+let channel = '精选';
+let query = '';
+const trail = [];
+function icon(name) { return '<i aria-hidden="true" data-icon="'+name+'"></i>'; }
+function button(target,label,symbol) {
+  return '<button class="icon" data-page="'+target+'" aria-label="'+label+'">'+icon(symbol)+'</button>';
+}
+function header(title,withBack) {
+  const content = withBack ? '<button class="back" aria-label="返回">'+icon('back')+title+'</button>' : '<h1>'+icon('tide')+title+'</h1>';
+  return '<div class="appbar">'+content+'<div class="stack">'+button('search','搜索','search')+button('messages','消息','bell')+'</div></div>';
+}
+function section(title,subtitle) {return '<div class="section"><h3>'+title+'</h3><span>'+subtitle+'</span></div>';}
+function listing(items) {
+  return '<div class="list">'+items.map(([target,title,source,when,art])=>
+    '<button class="row" data-page="'+target+'"><div><h3>'+title+'</h3><div class="meta">'+source+' · '+when+'</div></div><div class="thumb '+art+'"></div></button>'
+  ).join('')+'</div>';
+}
+function action(target,label,after) {
+  const pressed=following.has(target);
+  return '<button class="action" data-follow="'+target+'" aria-pressed="'+pressed+'">'+icon(pressed?'check':'plus')+(pressed?after:label)+'</button>';
+}
+function panel(title,copy) { return '<div class="focus"><strong>'+title+'</strong><p>'+copy+'</p></div>'; }
+function home() {
+  const tabs=channels.map(name=>'<button data-channel="'+name+'" aria-pressed="'+(name===channel)+'">'+name+'</button>').join('');
+  const top=header('潮迹')+'<div class="tabs">'+tabs+'</div>';
+  if (channel!=='精选') {
+    const results={热榜:[1,0,3,2],科技:[0,2,3],AI:[1],开源:[2]};
+    return top+section(channel==='热榜'?'近 24 小时热榜':channel+'动态','8 月 12 日')+listing(results[channel].map(index=>stories[index]));
+  }
+  return top+'<button class="cover" data-page="event"><div class="photo"><span class="pill">'+icon('event')+'事件追踪</span></div><div class="lead"><h2>'+stories[0][1]+'</h2><div class="meta">观星手记 · 12 分钟前<b>3 次进展'+icon('next')+'</b></div></div></button>'+section('最新动态','8 月 12 日 · 周三')+listing(stories.slice(1))+'<p class="end">本期已读完</p>';
+}
+function eventView() {
+  const steps=progress.map(([time,content,source])=>'<div class="step"><time>'+time+'</time><p>'+content+'</p><span class="note">'+source+'</span></div>').join('');
+  return header('事件追踪',true)+'<article><h2>'+stories[0][1]+'</h2><div class="meta">8 月 12 日 · 3 个来源 · 18:42 更新</div>'+panel('上次阅读后新增 1 条','两座观测站公开了首批影像。此前受云层影响，只有海上观测组记录到了完整日冕。')+'<div class="section"><h3>事件时间线</h3>'+action('event','追踪事件','已追踪')+'</div><div class="steps">'+steps+'</div></article>';
+}
+function deals() {
+  return header('福利雷达')+section('AI 免费额度','8 月 12 日核实')+
+    '<div class="focus"><div class="row"><h3>潮生 AI</h3><span class="side">已核实 · 18:00</span></div><div class="stat">100 万 Tokens / 日</div><p>每天北京时间零点刷新，无需绑卡。额度用完后暂停调用，次日恢复。</p><div class="meta">潮生开发文档 · 已实测可生成工坊主题</div>'+action('deals','关注额度变化','已关注额度变化')+'</div>'+
+    '<div class="focus"><div class="row"><h3>松果对话</h3><span class="side">条件变更</span></div><div class="stat">50 次对话 / 日</div><p>仅网页对话免费。API 调用需另付费，暂时无法用免费额度接入工坊。</p><div class="meta">松果公告 · 原额度 80 次 / 日 · 今天生效</div>'+action('chat','关注政策变化','已关注政策变化')+'</div>';
+}
+function renderContent() {
+  if(page==='home')return home();
+  if(page==='event')return eventView();
+  if(page==='deals')return deals();
+  if(page==='subs')return header('订阅')+section('今日订阅','2 条更新')+listing(stories.slice(2));
+  if(page==='find')return header('发现')+section('精选专题','8 月 12 日')+listing([stories[0],stories[3]])+section('实用工具','')+listing([stories[1]]);
+  if(page==='mine') {
+    const choices=stories.filter(item=>following.has(item[0]));
+    if(following.has('chat'))choices.push(['deals','松果对话的免费额度变化','福利雷达','已关注','chip']);
+    return header('我的')+section('正在关注',choices.length+' 项')+(choices.length?listing(choices):panel('暂无关注','可以在事件页追踪后续，也可以在福利雷达关注额度变化。'));
+  }
+  if(page==='messages')return header('消息中心',true)+panel('潮迹编辑部 · 今日更新','本期收录日全食的三次观测进展与两项 AI 资源变化。')+listing(stories.slice(0,2));
+  if(page==='search')return header('搜索',true)+'<input type="search" aria-label="搜索样刊" placeholder="搜索样刊中的资讯和来源"><div class="results"></div>';
+  const entry=stories.find(item=>item[0]===page);
+  return header('阅读',true)+'<h2>'+entry[1]+'</h2><div class="meta">'+entry[2]+' · '+entry[3]+'</div><p class="body">'+(page==='reader'?'这次更新把分栏、字体选择和正文排版放到设备本地。读者可以提前下载文章，在通勤途中离线打开，字号和行距会沿用上一次的偏好。':'研究人员将近岸水听器采集到的声音按月份放在同一张海图上。沿着海岸线移动，读者就能听到不同季节的鲸声。')+'</p>';
+}
+function filterStories() {
+  const term = query.trim().toLowerCase();
+  const matches = stories.filter(([,title,source]) => (title+' '+source).toLowerCase().includes(term));
+  for (const {viewport} of samples) {
+    const input = viewport.querySelector('input');
+    if (input.value !== query) input.value = query;
+    viewport.querySelector('.results').innerHTML = matches.length ? listing(matches) : panel('样刊中没有匹配的资讯','试试搜索“观星”或“AI”。');
+  }
+}
+function render(positions = []) {
+  const content = renderContent();
+  const current = trail[0]?.page ?? page;
+  const navigation = Object.entries(navItems).map(([target,label]) =>
+    '<button data-page="'+target+'"'+(target===current?' aria-current="page"':'')+'><span>'+icon(target)+'</span>'+label+'</button>'
+  ).join('');
+  for (const {viewport,nav} of samples) {
+    viewport.innerHTML = content;
+    nav.innerHTML = navigation;
+    const photo = viewport.querySelector('.photo');
+    if (photo) {
+      const illustration = cover.cloneNode();
+      illustration.getContext('2d').drawImage(cover,0,0);
+      photo.prepend(illustration);
+    }
+  }
+  if (page==='search') filterStories();
+  samples.forEach(({viewport},index) => viewport.scrollTop = positions[index] ?? 0);
+  for (const control of document.querySelectorAll('.options button')) {
+    control.setAttribute('aria-pressed',control.dataset.page===page);
+  }
+}
+function positions() { return samples.map(({viewport}) => viewport.scrollTop); }
+function back() {
+  const entry = trail.pop();
+  if (!entry) return;
+  page = entry.page;
+  render(entry.positions);
+}
+for (const style of ['material','apple']) {
+  const sample = document.querySelector('#sample').content.firstElementChild.cloneNode(true);
+  const select = sample.querySelector('select');
+  const device = sample.querySelector('.device');
+  const viewport = sample.querySelector('.viewport');
+  const nav = sample.querySelector('nav');
+  select.value = style;
+  select.setAttribute('aria-label','样刊 '+(samples.length+1)+' 的界面风格');
+  function updateStyle() {
+    device.dataset.style = select.value;
+    viewport.setAttribute('aria-label',select.selectedOptions[0].text+' 样刊');
+  }
+  updateStyle();
+  select.addEventListener('change',updateStyle);
+  samples.push({viewport,nav});
+  document.querySelector('.compare').append(sample);
+}
+document.addEventListener('click', event => {
+  const control = event.target.closest('button');
+  if (!control) return;
+  const {mode,channel:topic,follow,page:destination} = control.dataset;
+  const viewport = control.closest('.viewport');
+  if (mode) {
+    const active = document.documentElement.toggleAttribute('data-'+mode);
+    control.setAttribute('aria-pressed',active);
+  } else if (control.matches('.back')) {
+    back();
+  } else if (follow) {
+    if (following.has(follow)) following.delete(follow);
+    else following.add(follow);
+    render(positions());
+    viewport.querySelector('[data-follow="'+follow+'"]').focus({preventScroll:true});
+  } else if (topic) {
+    channel = topic;
+    render();
+    viewport.querySelector('[data-channel="'+topic+'"]').focus({preventScroll:true});
+  } else if (destination) {
+    if (control.closest('.options') || destination in navItems) {
+      trail.length = 0;
+      if (destination==='event') trail.push({page:'home'});
+      if (destination==='home' && control.closest('.options')) channel = '精选';
+    } else if (page!==destination) {
+      trail.push({page,positions:positions()});
+    }
+    page = destination;
+    if (page==='search') query = '';
+    render();
+    if (page==='search') viewport.querySelector('input').focus();
+  }
+});
+document.addEventListener('input',event => {
+  if (!event.target.matches('input[type="search"]')) return;
+  query = event.target.value;
+  filterStories();
+});
+document.addEventListener('keydown',event => {
+  if (event.key==='Escape' && !event.target.matches('select,input')) back();
+});
+render();
+</script>
+</body>
+</html>
