@@ -6,18 +6,22 @@
 
 无需账号，只读 HTTPS GET。客户端内置正式入口；仅从该入口绑定的官方适配器读取官方空间。响应内自称 `official`、作者同名或使用相同格式均不能获得官方身份。公开协议不提供写入、采集或管理接口。
 
+以下 `/v1/` 路径基于读取入口，官方示例为 `https://api.tidetrace.example`。网页和 RSS 基于官网，示例为 `https://tidetrace.example`。详见[公开域名与路径](15-distribution.md)。两类地址用途不同，条目的网页链接不能更改客户端信任的读取入口。
+
 | 路径 | 责任 | 缓存建议 |
 | --- | --- | --- |
 | `/v1/manifest.json` | 当前发布序号、时间、索引与撤回清单 | ETag 条件请求，最长 60 秒 |
 | `/v1/releases/{sequence}/home.json` | 频道、当期条目、限时展示位、往期入口 | 按版本缓存，撤稿时清除相关对象 |
 | `/v1/releases/{sequence}/withdrawals.json` | 累积撤回 ID、修订、公开原因，不含被撤正文 | 与首页同批，优先处理 |
 | `/v1/items/{id}/{revision}.json` | 按需读取的详情与出处 | 按修订缓存，撤回后返回 410 |
-| `/article/{id}`、`/author/{id}`、`/rss.xml` | 原创网页、作者索引、公开订阅 | 发布或纠错后重新生成，按稳定链接分享 |
+| `/article/{id}`、`/event/{id}`、`/author/{id}`、`/rss.xml` | 文章、事件时间线、作者页与公开订阅 | 发布或纠错后重新生成，按稳定链接分享 |
 | `/deals/`、`/deals/{id}` | 公开福利目录与稳定详情页，支持从浏览器按同一 ID 打开 App | 按已审核的福利修订生成，失效时更新页面，撤回时清除关联内容 |
 
 所有时间为带时区的 RFC 3339，示例使用 UTC；有效区间含开始、不含结束。ID 为不透明稳定字符串，路径段只允许字母、数字、短横线和下划线。序号、修订为正整数，仅同一作用域内可比较。
 
 ### 发布清单示例
+
+从 `https://api.tidetrace.example/v1/manifest.json` 读取下例时，`home` 解析为 `https://api.tidetrace.example/v1/releases/42/home.json`。`home` 和 `withdrawals` 均须与清单同源，协议、主机和有效端口都要一致。即使同属一个主域名，换到 `static.tidetrace.example` 也应拒绝。校验失败沿用已有缓存与撤回记录。这次域名分工不改变 v1 字段、路径解析或自建服务的同源规则。
 
 ```json
 {
@@ -41,7 +45,7 @@
     "title": "为什么我们保留独立订阅页",
     "publisher": "潮迹专栏", "author_id": "editor", "byline": "示例作者",
     "published_at": "2026-12-31T23:00:00Z", "updated_at": "2027-01-01T00:00:00Z",
-    "url": "https://example.org/article/a17", "ai_assisted": false
+    "url": "https://tidetrace.example/article/a17", "ai_assisted": false
   }],
   "placements": [{
     "slot": "home_lead", "item_id": "a17", "label": "编辑推荐",

@@ -12,7 +12,7 @@ An independent project by [CyrilPeng](https://github.com/CyrilPeng)
 
 项目处于设计阶段，尚无可运行客户端、安装包或线上服务。本仓库是潮迹客户端、公开读取协议与开发者文档的主仓库。首次提交只包含本轮设计文档和可离线查看的交互样刊。
 
-已确认第 01–12 项及第 13 项中的仓库分工。域名、分发渠道和首版交付范围仍待评审。文档中的示例地址、时间和资源额度均用于说明设计。
+已确认第 01–12 项、四仓库分工及[公开域名体系](docs/15-distribution.md)。主域名将另行购买，文档中的 `tidetrace.example` 仅作示例。分发渠道和首版交付范围仍待评审。
 
 ## 三条阅读路径
 
@@ -50,7 +50,7 @@ An independent project by [CyrilPeng](https://github.com/CyrilPeng)
 | [12 读者权益](docs/12-reader-rights.md) | 利益披露、费用提示与选择权 |
 | [13 设计语言与主题](docs/13-design.md) | 五套内置风格与跨端品牌 |
 | [14 原生平台与构建](docs/14-platforms.md) | 五端首发、鸿蒙实验适配和 GitHub Actions |
-| [15 公开分发与恢复](docs/15-distribution.md) | 静态快照、缓存一致性与失效处理 |
+| [15 公开分发与恢复](docs/15-distribution.md) | 域名与路径、静态快照、缓存一致性与失效处理 |
 | [16 官网与福利雷达 Web](docs/16-web.md) | 浏览器内的阅读、筛选与分享 |
 
 ## 开源与内容权利
