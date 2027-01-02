@@ -14,7 +14,13 @@
 - 下一步：安排真机后台与深链、签名、正式域名、试刊部署和恢复验收。
 - 验证入口：`python tools/check_repo.py`；[持续检查](../.github/workflows/quality.yml)。检查通过不等于完成产品验收。
 
-## 本地候选验证
+## 独立复审交付 · 2027-01-02
+
+- [Native 五端](https://github.com/CyrilPeng/TideTrace/actions/runs/53242467504) 与[鸿蒙独立实验](https://github.com/CyrilPeng/TideTrace/actions/runs/53242469018) 全部通过。仅交付 `2d1feb8` 的产物，先前 `c450404` 的 Native 任务因已被取代而取消。Flutter 202 项、受限运行时 24 项、CI 配置与深链 14 项均通过。
+- 下载核对五端 `1.0.0-dev.1+1` 与独立实验 HAP `0.1.0+1` 的来源、平台、版本、样刊、清单与文件摘要。Windows 实包在本机启动，已加载 Flutter 与 SQLite，连接抽查为 0，随后结束测试进程。未据此判定真机或安装升级通过。
+- 官网 `6c10b97` 的首页、福利、事件、下载、站点状态、更新目录及两份深链描述与本机摘要相同。Windows 随包的测试市场索引和 5 份测试制品与插件仓 `c9ffe9e` 一致。正式市场仍为空。联合发布须另行满足 L01。
+
+## 先前本地候选验证
 
 - `9cc31e2` 的 [Native 五端](https://github.com/CyrilPeng/TideTrace/actions/runs/53161079867) 与[鸿蒙独立样品](https://github.com/CyrilPeng/TideTrace/actions/runs/53161081522) 已通过。iOS 模拟器和设备构建均通过，六份制品已核验来源与摘要。Windows 实包启动后响应正常，抽查时进程 TCP 连接为 0。
 - 最终 `flutter analyze --no-pub --fatal-infos` 零问题，`flutter test --no-pub` 通过 154 项。官网 `ba90809` 已验证演示和生产模式，市场 `d6bc728` 已验证生产审核历史与频道隔离。
