@@ -8,6 +8,8 @@
 
 [知享造物局](https://github.com/KnowAndShare-Dev)出品 · 独立开发者 [CyrilPeng](https://github.com/CyrilPeng)
 
+[开发指南](docs/DEVELOPMENT.md) · [当前进度](docs/PROGRESS.md) · [ADR 0004](docs/adr/0004-optional-benefits.md) · [专栏与自营活动的跨端约定](docs/17-integration.md)
+
 ## 当前进度
 
 当前已有可运行的 Flutter 合成样刊候选工程、受限脚本运行时、Source SDK、Plugin SDK 和五端构建工作流。默认样刊完全离线，不等同于正式内容服务、公开安装包或生产验收。本仓库是潮迹客户端、公开读取协议与开发者文档的主仓库。

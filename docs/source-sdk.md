@@ -108,19 +108,16 @@
 
 `SourceFixtures` 提供同一合成样刊的两页三条文章、JSON 与脚本定义、仓库索引和预期标准化结果。`SourceRepository.fixture()` 生成可直接用于内存 `Transport` 的测试仓库，不连接真实网站。
 
-`SourceScaffold.json()` 与 `SourceScaffold.script()` 返回 `Map<String, List<int>>` 项目文件；CLI 负责写盘：
+`SourceScaffold.json()` 与 `SourceScaffold.script()` 返回项目文件。先在仓库根目录按[开发指南](DEVELOPMENT.md)解析工作区依赖，再执行以下命令。每次初始化指定新目录。用 `--runtime script` 和另一目录复验脚本路线。
 
 ```powershell
-$env:PUB_HOSTED_URL = "https://pub.dev"
-$env:HTTP_PROXY = "http://127.0.0.1:7897"
-$env:HTTPS_PROXY = "http://127.0.0.1:7897"
 dart run apps/tidetrace/bin/tidetrace_source.dart init .\my-source --runtime json
 dart run apps/tidetrace/bin/tidetrace_source.dart check .\my-source
-dart run apps/tidetrace/bin/tidetrace_source.dart run .\my-source --page 1
+dart run apps/tidetrace/bin/tidetrace_source.dart run .\my-source
 dart run apps/tidetrace/bin/tidetrace_source.dart report .\my-source --host 1.0.0
 ```
 
-`check` 校验定义、身份、能力和兼容版本；`run` 使用内置合成传输重放列表、分页和详情；`report` 输出可复现 JSON 报告。CLI 不安装来源、不访问官方后台，也不要求私有凭据。
+[命令入口](../apps/tidetrace/bin/tidetrace_source.dart)中，`check` 和 `report` 共用兼容性报告，包含宿主版本、能力和拒绝原因。`run` 使用内置合成传输，从第一页开始最多重放两页，并读取首条详情，不支持通过 `--page` 选择页。默认样例应看到两页和一条详情。命令不会安装来源、访问真实内容或要求私有凭据。
 
 ## 失败与验收映射
 

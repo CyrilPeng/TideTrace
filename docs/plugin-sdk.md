@@ -14,7 +14,7 @@
 | X02 本地 | 加载同 ID 的目录和 ZIP，关闭开发者模式，再试越界路径、链接、多文件或附加数据 | 本地标明“本地 · 未审核”，身份、更新和授权独立。关闭模式停止本地能力。非法项目在执行前拒绝 |
 | X03、AI01 | 离线编辑、撤销、粘贴脚本或低对比主题，修改分享模板，导出再导入 | 无需密钥。错误定位到字段，保留上个有效项目。合成预览只输出样式或文本，缺作者省略单独的署名行 |
 | X03、AI03、AI04 | 确认接收方后生成与修订，注入超时、限流、取消、敏感输入及越权输出 | 仅发送创作需求和受限参数上下文，失败后可手改或重试。模型输出和分类均不能自行授权、启用或投稿 |
-| X04 | CLI 创建、校验、预览、比较、打包，切换平台、宿主或 SDK 版本 | 返回 JSON 兼容报告与合成结果。错误退出码 2，含错误码、字段和修正提示 |
+| X04 | 从插件市场工具创建、校验、预览和打包，再在宿主复验 | 对照具体工具的输出核对兼容性、字段和合成结果。独立 Dart CLI 尚未实现 |
 
 ## 客户端对接
 
@@ -84,15 +84,17 @@ await workshop.generate(transport, model, instruction,
 
 ## CLI 与兼容性
 
-在已完成工作区依赖解析的 `apps/tidetrace` 下执行，输出路径须为新路径。
+当前主仓只提供[源 CLI](../apps/tidetrace/bin/tidetrace_source.dart)。插件作者请在 [TideTrace-Plugins](https://github.com/KnowAndShare-Dev/TideTrace-Plugins) 仓库根目录使用 Python 3.11 以上版本。以下仅操作自建合成项目，输出路径须未使用。
 
 ```powershell
-dart run bin/tidetrace_plugin.dart create share demo-note --id workshop.note --name 摘记 --author 示例作者 --license MIT
-dart run bin/tidetrace_plugin.dart check demo-note --platform windows --host 1.0.0 --sdk 1
-dart run bin/tidetrace_plugin.dart preview demo-note --allow article.title --allow article.url
-dart run bin/tidetrace_plugin.dart pack demo-note --out note.zip
-dart run bin/tidetrace_plugin.dart unpack note.zip --out note-copy.json
-dart run bin/tidetrace_plugin.dart diff demo-note note-copy.json
+python -m market create share build/note --id workshop.note --name 摘记 --author 示例作者 --license MIT
+python -m market check build/note --host 1.0.0 --platform linux --sdk 1
+python -m market preview build/note --test-only --allow article.title --allow article.url
+python -m market pack build/note --out build/note.zip
+python -m market unpack build/note.zip --out build/copy.json
+python -m market diff build/copy.json build/note
 ```
 
-将 `share` 换为 `theme` 创建主题，预览须传 `--allow theme.apply`。目录限单个普通文件 `plugin.json`，ZIP 采用市场 v1 固定元信息的单文件存储格式。投稿由作者另行决定，准备源码、许可依据、版本、摘要、平台、权限差异与合成预览报告。更改获准制品须升版本。未知 SDK、字段或主版本停止加载，保留上次可用记录。迁移先更新消费者并重放正反例，再切换生产者。
+主题、版本变化和投稿流程见[作者演练](https://github.com/KnowAndShare-Dev/TideTrace-Plugins/blob/main/docs/development.md)。客户端依赖就绪后，在本仓 `apps/tidetrace` 下运行 `flutter test --no-pub test/extensions` 复核宿主行为。独立 Dart 插件命令行工具仍为开发目标。
+
+目录限单个普通文件 `plugin.json`，ZIP 采用市场 v1 固定元信息的单文件存储格式。投稿由作者另行决定，准备源码、许可依据、版本、摘要、平台、权限差异与合成预览报告。更改获准制品须升版本。未知 SDK、字段或主版本停止加载，保留上次可用记录。迁移先更新消费者并重放正反例，再切换生产者。

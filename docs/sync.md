@@ -18,6 +18,8 @@
 
 ## 宿主接入
 
+以下是目标接线。当前同步页使用本机快照比较，仍需用真实业务入口验证事务内的逐次变更跟踪。请勿把引擎测试通过记录为宿主端到端通过。
+
 导入 `package:tidetrace/sync/sync.dart`。每个本地库共用一个 `SyncEngine(store, transport)`。业务写入与 `track` 必须共用一个事务。
 
 ```dart
