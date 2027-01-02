@@ -65,7 +65,7 @@ class _ExtensionSourcesScreenState
           if (sources.host.repositories.isEmpty)
             const Text('尚未添加仓库。添加后可以选择具体来源版本并逐项确认域名。'),
           for (final repository in sources.host.repositories)
-            _Repository(repository: repository),
+            _Repository(key: ValueKey(repository.id), repository: repository),
           const SizedBox(height: 16),
           OutlinedButton.icon(
             onPressed: _debug,
@@ -182,7 +182,7 @@ class _ExtensionSourcesScreenState
 }
 
 class _Repository extends ConsumerWidget {
-  const _Repository({required this.repository});
+  const _Repository({super.key, required this.repository});
   final SourceRepository repository;
 
   @override
@@ -212,6 +212,25 @@ class _Repository extends ConsumerWidget {
                 child: const Text('核对安装'),
               ),
             ),
+          ListTile(
+            leading: const Icon(Icons.remove_circle_outline),
+            title: const Text('移除仓库'),
+            onTap: () async {
+              final controller = ref.read(sourceProvider);
+              final accepted = await confirm(
+                context,
+                title: '移除 ${repository.name}？',
+                body: '同时移除这个仓库的所有已安装来源、域名授权与翻页进度。保留本地文章和收藏。再次使用需从原地址添加并重新授权。',
+                accept: '确认移除',
+                destructive: true,
+              );
+              if (!accepted || !context.mounted) return;
+              await perform(
+                context,
+                () => controller.removeRepository(repository.id),
+              );
+            },
+          ),
         ],
       ),
     );

@@ -78,7 +78,7 @@
 
 - `List<SourceRepository> get repositories`：初始为空。
 - `List<InstalledSource> get installed`：初始为空。
-- `Future<SourceRepository> addRepository(Uri index, SourceRepositoryClient client, {SourceCancellation? cancel})`：成功后才加入；同仓库刷新失败保留旧快照。
+- `Future<SourceRepository> addRepository(Uri index, SourceRepositoryClient client, {SourceCancellation? cancel, bool Function(SourceRepository)? acceptsIdentity})`：成功后才加入；同仓库刷新失败保留旧快照。宿主可用可选回调核对本机保留的历史地址摘要，返回 false 时拒绝该索引。请求期间安装或仓库状态已变化则要求重试。这一检查不改变 v1 仓库或 SDK 状态文件。
 - `void removeRepository(String repositoryId)`：移除仓库入口及其安装记录，不影响其他仓库；这样持久化状态不会留下失去仓库绑定的来源。
 - `Future<SourceInstallPlan> prepareInstall(String repositoryId, String sourceId, String version, SourceRepositoryClient client, {SourceCancellation? cancel})`
 - `InstalledSource confirmInstall(SourceInstallPlan plan, {required bool confirmed, Set<String> grantedDomains = const {}, bool allowRuntimeChange = false})`：首次安装确认全部域名，升级只传入新增域名；JSON 路线升级为脚本时还必须显式设置 `allowRuntimeChange: true`。

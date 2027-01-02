@@ -90,11 +90,15 @@ final class SourceHost {
     Uri index,
     SourceRepositoryClient client, {
     SourceCancellation? cancel,
+    bool Function(SourceRepository)? acceptsIdentity,
   }) async {
+    final epoch = _epoch;
     final next = await client.fetch(index, cancel: cancel);
+    _check(identical(epoch, _epoch), 'STALE', 'repository', '仓库状态已变化，请重试');
     final byId = _repositories[next.id];
     _check(
-      byId == null || byId.index == next.index,
+      (byId == null || byId.index == next.index) &&
+          (acceptsIdentity?.call(next) ?? true),
       'IDENTITY',
       'repository_id',
       '仓库标识已绑定其他地址',

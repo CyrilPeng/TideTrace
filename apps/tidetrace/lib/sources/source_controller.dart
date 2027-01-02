@@ -12,8 +12,13 @@ final sourceProvider = ChangeNotifierProvider<SourceController>((ref) {
 });
 
 class SourceController extends ChangeNotifier {
-  SourceController._(this.store, this.transport, this.host, this._pages)
-    : client = SourceRepositoryClient(transport),
+  SourceController._(
+    this.store,
+    this.transport,
+    this.host,
+    this._pages,
+    this._bindings,
+  ) : client = SourceRepositoryClient(transport),
       reader = SourceReader(transport);
 
   final LocalStore store;
@@ -22,6 +27,7 @@ class SourceController extends ChangeNotifier {
   final SourceRepositoryClient client;
   final SourceReader reader;
   final Map<String, Json> _pages;
+  final Map<String, Json> _bindings;
   final _loading = <String>{};
 
   static Future<SourceController> load(
@@ -34,6 +40,7 @@ class SourceController extends ChangeNotifier {
       transport,
       SourceHost(hostVersion: '1.0.0', state: state),
       await store.list('sourcePages'),
+      await store.list('sourceBindings'),
     );
   }
 
@@ -44,17 +51,43 @@ class SourceController extends ChangeNotifier {
 
   Future<SourceRepository> addRepository(String value) async {
     final address = requireWeb(value.trim());
-    final repository = await host.addRepository(address, client);
+    final repository = await host.addRepository(
+      address,
+      client,
+      acceptsIdentity: (candidate) {
+        final binding = _bindings[stableId(candidate.id)];
+        return binding == null ||
+            binding['index'] == stableId(candidate.index.toString());
+      },
+    );
     await _save();
     return repository;
   }
 
   Future<void> removeRepository(String id) async {
-    if (host.installed.any((source) => source.repositoryId == id)) {
-      throw const UserProblem('请先停用来源；保留安装记录可避免旧仓库替换身份');
+    final repository = host.repositories
+        .where((entry) => entry.id == id)
+        .firstOrNull;
+    if (repository == null) return;
+    final spaces = [
+      for (final source in host.installed)
+        if (source.repositoryId == id) source.space,
+    ];
+    final bindingKey = stableId(id);
+    if (spaces.isNotEmpty) {
+      _bindings[bindingKey] = {'index': stableId(repository.index.toString())};
     }
     host.removeRepository(id);
-    await _save();
+    for (final space in spaces) {
+      _pages.remove(space);
+    }
+    await store.apply([
+      Mutation('sourceState', 'host', host.toJson()),
+      if (spaces.isNotEmpty)
+        Mutation('sourceBindings', bindingKey, _bindings[bindingKey]),
+      for (final space in spaces) Mutation.remove('sourcePages', space),
+    ]);
+    notifyListeners();
   }
 
   Future<SourceInstallPlan> prepare(

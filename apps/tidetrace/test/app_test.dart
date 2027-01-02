@@ -53,6 +53,7 @@ void main() {
     tester,
   ) async {
     final (model, extensions, sources, _) = await fixture();
+    addTearDown(model.dispose);
     const address = 'tidetrace://event/signal';
     final messenger = tester.binding.defaultBinaryMessenger;
     messenger.setMockMethodCallHandler(

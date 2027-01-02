@@ -30,6 +30,45 @@ Future<SourceController> _install(
 }
 
 void main() {
+  test(
+    'removing a disabled repository keeps reading data and identity',
+    () async {
+      final store = LocalStore.memory();
+      addTearDown(store.close);
+      final transport = SourceFixtureTransport(SourceFixtures.files());
+      final controller = await _install(store, transport, 'json');
+      addTearDown(controller.dispose);
+      final source = controller.host.installed.single;
+      final first = await controller.refresh(source);
+      final story = first.stories.first.toStory();
+      await store.put('saved', story.key, story.metadata.toJson());
+      await controller.enable(source, false);
+      await controller.removeRepository(source.repositoryId);
+      final restored = await SourceController.load(store, transport);
+      addTearDown(restored.dispose);
+      expect(restored.host.repositories, isEmpty);
+      expect(restored.host.installed, isEmpty);
+      expect(await store.get('sourcePages', source.space), isNull);
+      expect(await store.get('saved', story.key), isNotNull);
+      expect(await store.get('articles', story.key), isNotNull);
+      const other = 'https://other.example/index.json';
+      transport.files[other] = transport.files[SourceFixtures.repositoryUri]!;
+      await expectLater(
+        restored.addRepository(other),
+        throwsA(isA<SourceProblem>()),
+      );
+      expect(restored.host.repositories, isEmpty);
+      await restored.addRepository(SourceFixtures.repositoryUri);
+      expect(restored.host.installed, isEmpty);
+      final plan = await restored.prepare(
+        source.repositoryId,
+        source.definition.id,
+        '1.0.0',
+      );
+      expect(plan.addedDomains, isNotEmpty);
+    },
+  );
+
   for (final runtime in ['json', 'script']) {
     test(
       '$runtime leaves the cached story and search index intact on a detail mismatch',
@@ -235,5 +274,19 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('下一页'), findsOneWidget);
     expect(find.text('潮汐档案'), findsOneWidget);
+    await tester.tap(find.widgetWithText(ExpansionTile, '合成来源实验室'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('移除仓库'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('取消'));
+    await tester.pumpAndSettle();
+    expect(controller.host.installed, hasLength(1));
+    await tester.tap(find.text('移除仓库'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('确认移除'));
+    await tester.pumpAndSettle();
+    expect(find.text('默认没有第三方源'), findsOneWidget);
+    expect(controller.host.repositories, isEmpty);
+    expect(controller.host.installed, isEmpty);
   });
 }
