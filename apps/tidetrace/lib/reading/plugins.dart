@@ -130,7 +130,7 @@ class PluginsScreen extends ConsumerWidget {
           TextButton.icon(
             onPressed: () => openWebsite(
               context,
-              'https://github.com/CyrilPeng/TideTrace-Plugins',
+              'https://github.com/KnowAndShare-Dev/TideTrace-Plugins',
             ),
             icon: const Icon(Icons.menu_book_outlined),
             label: const Text('查看 Plugin SDK 与投稿指南'),

@@ -46,7 +46,7 @@
 
 官网采用 Astro + TypeScript，福利雷达采用 Astro + Vue 3 + TypeScript。两者共享品牌设计语言，按浏览器习惯独立设计响应式布局。[官网与福利雷达](16-web.md)
 
-**13.1 · 仓库分工** [主仓库](https://github.com/CyrilPeng/TideTrace) 维护客户端、公开协议与 SDK 设计。[Web](https://github.com/CyrilPeng/TideTrace-Web) 维护官网和福利雷达，[Plugins](https://github.com/CyrilPeng/TideTrace-Plugins) 维护独立的插件市场注册中心。官方服务及编辑工作台独立私有运营。
+**13.1 · 仓库分工** [主仓库](https://github.com/KnowAndShare-Dev/TideTrace) 维护客户端、公开协议与 SDK 设计。[Web](https://github.com/KnowAndShare-Dev/TideTrace-Web) 维护官网和福利雷达，[Plugins](https://github.com/KnowAndShare-Dev/TideTrace-Plugins) 维护独立的插件市场注册中心。官方服务及编辑工作台独立私有运营。
 
 **13.2 · 域名体系** 潮迹后续单独购置主域名。官网、下载、福利雷达、文章、事件、作者页与 RSS 共用主域名，接口、静态资源、插件市场和开发者文档使用独立子域名。[公开地址表](15-distribution.md)
 

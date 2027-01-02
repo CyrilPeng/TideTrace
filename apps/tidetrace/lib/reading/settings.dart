@@ -578,6 +578,8 @@ class _AboutScreenState extends ConsumerState<AboutScreen> {
           const SizedBox(height: 20),
           Text('潮迹 · TideTrace', style: context.design.headline(28)),
           const SizedBox(height: 8),
+          const Text('知享造物局出品 · 独立开发者 CyrilPeng'),
+          const SizedBox(height: 8),
           const Text('看见热点，读懂脉络。\n让信息自由流动，让声音被听见。'),
           const SizedBox(height: 24),
           const HintBox(
@@ -593,8 +595,10 @@ class _AboutScreenState extends ConsumerState<AboutScreen> {
           ),
           const SizedBox(height: 16),
           OutlinedButton.icon(
-            onPressed: () =>
-                openWebsite(context, 'https://github.com/CyrilPeng/TideTrace'),
+            onPressed: () => openWebsite(
+              context,
+              'https://github.com/KnowAndShare-Dev/TideTrace',
+            ),
             icon: const Icon(Icons.code),
             label: const Text('查看源代码与开发文档'),
           ),

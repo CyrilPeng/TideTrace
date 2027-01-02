@@ -76,7 +76,7 @@ class _ExtensionSourcesScreenState
           TextButton.icon(
             onPressed: () => openWebsite(
               context,
-              'https://github.com/CyrilPeng/TideTrace/blob/main/docs/source-sdk.md',
+              'https://github.com/KnowAndShare-Dev/TideTrace/blob/main/docs/source-sdk.md',
             ),
             icon: const Icon(Icons.menu_book_outlined),
             label: const Text('Source SDK 与自设测试仓库'),

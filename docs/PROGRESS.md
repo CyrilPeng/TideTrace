@@ -4,6 +4,8 @@
 
 ## 当前交接
 
+- 2027-01-02 已核对迁移前后的仓库 ID、可见性与主分支提交。[ADR 0003](adr/0003-organization.md) 记录组织归属。仓库检查通过。Flutter 分析无问题，客户端 202 项测试通过。下方旧版本的构建与验收记录保留原提交范围。
+
 - 追加验收：从第三方源仓库删除、取消、同址重装和异址身份冲突均已覆盖，官方频道不提供移除入口。复跑 Flutter 202 项通过，格式、严格分析和仓库检查通过。
 
 - 独立复审修复：阅读修订、离线与撤回、福利跳转与通知、同步写入、第三方源、插件恢复、冷启动与更新目录均已在合成场景回归。未变更公开读取协议主版本、生产身份或发布范围。
@@ -16,13 +18,13 @@
 
 ## 独立复审交付 · 2027-01-02
 
-- [Native 五端](https://github.com/CyrilPeng/TideTrace/actions/runs/53242467504) 与[鸿蒙独立实验](https://github.com/CyrilPeng/TideTrace/actions/runs/53242469018) 全部通过。仅交付 `2d1feb8` 的产物，先前 `c450404` 的 Native 任务因已被取代而取消。Flutter 202 项、受限运行时 24 项、CI 配置与深链 14 项均通过。
+- [Native 五端](https://github.com/KnowAndShare-Dev/TideTrace/actions/runs/53242467504) 与[鸿蒙独立实验](https://github.com/KnowAndShare-Dev/TideTrace/actions/runs/53242469018) 全部通过。仅交付 `2d1feb8` 的产物，先前 `c450404` 的 Native 任务因已被取代而取消。Flutter 202 项、受限运行时 24 项、CI 配置与深链 14 项均通过。
 - 下载核对五端 `1.0.0-dev.1+1` 与独立实验 HAP `0.1.0+1` 的来源、平台、版本、样刊、清单与文件摘要。Windows 实包在本机启动，已加载 Flutter 与 SQLite，连接抽查为 0，随后结束测试进程。未据此判定真机或安装升级通过。
 - 官网 `6c10b97` 的首页、福利、事件、下载、站点状态、更新目录及两份深链描述与本机摘要相同。Windows 随包的测试市场索引和 5 份测试制品与插件仓 `c9ffe9e` 一致。正式市场仍为空。联合发布须另行满足 L01。
 
 ## 先前本地候选验证
 
-- `9cc31e2` 的 [Native 五端](https://github.com/CyrilPeng/TideTrace/actions/runs/53161079867) 与[鸿蒙独立样品](https://github.com/CyrilPeng/TideTrace/actions/runs/53161081522) 已通过。iOS 模拟器和设备构建均通过，六份制品已核验来源与摘要。Windows 实包启动后响应正常，抽查时进程 TCP 连接为 0。
+- `9cc31e2` 的 [Native 五端](https://github.com/KnowAndShare-Dev/TideTrace/actions/runs/53161079867) 与[鸿蒙独立样品](https://github.com/KnowAndShare-Dev/TideTrace/actions/runs/53161081522) 已通过。iOS 模拟器和设备构建均通过，六份制品已核验来源与摘要。Windows 实包启动后响应正常，抽查时进程 TCP 连接为 0。
 - 最终 `flutter analyze --no-pub --fatal-infos` 零问题，`flutter test --no-pub` 通过 154 项。官网 `ba90809` 已验证演示和生产模式，市场 `d6bc728` 已验证生产审核历史与频道隔离。
 - 受限运行时：`dart analyze` 无问题，`dart test`：23 项通过，覆盖越权、资源超限、取消和隔离。
 - `python contracts/verify.py`：14 条合成内容通过；`python tools/verify_schema.py`：公开 Schema 通过。
@@ -31,8 +33,8 @@
 
 ## 原型联合验收
 
-- 最终 Native 输入提交 `139557f` 的 [Native 工作流](https://github.com/CyrilPeng/TideTrace/actions/runs/53147777457) 五端全部通过；制品 manifest 均绑定对应完整提交，未签名与调试属性没有被描述为正式发布。
-- Windows x64 CI 制品已在本机核对 SHA256 并真实启动：进程持续响应，离线窗口标题为 `TideTrace`，检查时 TCP 连接为 0；[鸿蒙实验工作流](https://github.com/CyrilPeng/TideTrace/actions/runs/53147799777) 已生成未签名样品 HAP。
+- 最终 Native 输入提交 `139557f` 的 [Native 工作流](https://github.com/KnowAndShare-Dev/TideTrace/actions/runs/53147777457) 五端全部通过；制品 manifest 均绑定对应完整提交，未签名与调试属性没有被描述为正式发布。
+- Windows x64 CI 制品已在本机核对 SHA256 并真实启动：进程持续响应，离线窗口标题为 `TideTrace`，检查时 TCP 连接为 0；[鸿蒙实验工作流](https://github.com/KnowAndShare-Dev/TideTrace/actions/runs/53147799777) 已生成未签名样品 HAP。
 - 125% Windows DPI 实屏复核确认右侧圆角、边距、尾部图标和窗口底边完整。截图工具必须声明 DPI 感知，否则可能把 DPI 虚拟化造成的缺边误报为布局裁切。
 - 独立视觉检查覆盖三档宽度、五套主题、明暗模式和首页/事件/福利/工坊/设置，共 150 张截图，未发现可确认的视觉或交互阻塞；可重复测试位于 `apps/tidetrace/test/visual_qa_test.dart`。
 - Flutter 测试字体不能证明真实中文字形与细粒度换行；通知瞬时遮挡、大字体短行和真机字体仍需在 L01 继续检查。Web、Server、Plugins 的测试与浏览器验收分别记录在各仓 `docs/PROGRESS.md`。
@@ -52,7 +54,7 @@
 
 ## 生产闭环增量验证
 
-- 首次增量提交 `b8553ab` 的 [Native 运行](https://github.com/CyrilPeng/TideTrace/actions/runs/53157387400) 通过 Android、Linux、Windows 和 macOS。iOS 模拟器在 CocoaPods 校验 TSBackgroundFetch 静态框架时失败，后续提交改用显式静态链接。[鸿蒙实验](https://github.com/CyrilPeng/TideTrace/actions/runs/53158052404) 生成的独立 HAP 已核对摘要。
+- 首次增量提交 `b8553ab` 的 [Native 运行](https://github.com/KnowAndShare-Dev/TideTrace/actions/runs/53157387400) 通过 Android、Linux、Windows 和 macOS。iOS 模拟器在 CocoaPods 校验 TSBackgroundFetch 静态框架时失败，后续提交改用显式静态链接。[鸿蒙实验](https://github.com/KnowAndShare-Dev/TideTrace/actions/runs/53158052404) 生成的独立 HAP 已核对摘要。
 - 增加前后台并发通知、首页失败后撤回、详情 410、先领取再开提醒、统计发送中撤销与重新授权、插件回退和频道独立性回归。Windows 首次增量制品已实际启动并核对 SHA-256。
 
 - 福利提醒支持权限申请、修订去重、静默、截止、取消关注、已领取、后台官方/自建补查和通知深链；桌面与后台能力限制在界面和 ADR 0002 中明确，不以模拟结果替代真机。

@@ -370,7 +370,7 @@ class _WorkshopScreenState extends ConsumerState<WorkshopScreen> {
               TextButton.icon(
                 onPressed: () => openWebsite(
                   context,
-                  'https://github.com/CyrilPeng/TideTrace-Plugins',
+                  'https://github.com/KnowAndShare-Dev/TideTrace-Plugins',
                 ),
                 icon: const Icon(Icons.upload_outlined),
                 label: const Text('查看投稿要求'),

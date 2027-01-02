@@ -1,6 +1,6 @@
 # Plugin SDK v1 · 声明式功能插件与工坊
 
-入口 `package:tidetrace/extensions/plugin_sdk.dart`。宿主负责可信资产、用户确认、持久化、系统密钥存储与实际分享。SDK 在内存处理字节、授权、预览和编辑。对照[验收计划](06-delivery.md)、[插件生态](07-plugin-ecosystem.md)、[个人 AI](09-ai.md)和[市场 v1](https://github.com/CyrilPeng/TideTrace-Plugins/blob/main/docs/format.md)。
+入口 `package:tidetrace/extensions/plugin_sdk.dart`。宿主负责可信资产、用户确认、持久化、系统密钥存储与实际分享。SDK 在内存处理字节、授权、预览和编辑。对照[验收计划](06-delivery.md)、[插件生态](07-plugin-ecosystem.md)、[个人 AI](09-ai.md)和[市场 v1](https://github.com/KnowAndShare-Dev/TideTrace-Plugins/blob/main/docs/format.md)。
 
 ## 行为与验收
 

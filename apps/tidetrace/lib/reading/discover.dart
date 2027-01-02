@@ -107,7 +107,7 @@ class DiscoverScreen extends ConsumerWidget {
                   '开发者与 SDK',
                   () => openWebsite(
                     context,
-                    'https://github.com/CyrilPeng/TideTrace',
+                    'https://github.com/KnowAndShare-Dev/TideTrace',
                   ),
                   subtitle: 'Source SDK、Plugin SDK、合成调试与公开文档',
                 ),

@@ -6,7 +6,7 @@
 
 **让信息自由流动，让声音被听见。**
 
-An independent project by [CyrilPeng](https://github.com/CyrilPeng)
+[知享造物局](https://github.com/KnowAndShare-Dev)出品 · 独立开发者 [CyrilPeng](https://github.com/CyrilPeng)
 
 ## 当前进度
 
@@ -43,9 +43,9 @@ An independent project by [CyrilPeng](https://github.com/CyrilPeng)
 
 | 仓库 | 范围 |
 | --- | --- |
-| [TideTrace](https://github.com/CyrilPeng/TideTrace) | 主仓库。Flutter 客户端、公开协议、SDK 设计与跨仓验收 |
-| [TideTrace-Web](https://github.com/CyrilPeng/TideTrace-Web) | 公开官网与福利雷达，按浏览器习惯独立设计响应式布局 |
-| [TideTrace-Plugins](https://github.com/CyrilPeng/TideTrace-Plugins) | 官方插件市场的注册、审核与版本索引，不收录第三方内容源 |
+| [TideTrace](https://github.com/KnowAndShare-Dev/TideTrace) | 主仓库。Flutter 客户端、公开协议、SDK 设计与跨仓验收 |
+| [TideTrace-Web](https://github.com/KnowAndShare-Dev/TideTrace-Web) | 公开官网与福利雷达，按浏览器习惯独立设计响应式布局 |
+| [TideTrace-Plugins](https://github.com/KnowAndShare-Dev/TideTrace-Plugins) | 官方插件市场的注册、审核与版本索引，不收录第三方内容源 |
 
 官方内容生产服务与编辑工作台独立私有运营。公开读取协议支持第三方自建兼容服务。第三方扩展源由用户自行添加的源仓库分发。
 

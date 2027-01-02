@@ -9,7 +9,7 @@
 | 官网 | Astro + TypeScript | 访客了解潮迹、按平台下载、阅读原创和事件、访问创始人主页、查阅归档与订阅 RSS |
 | 福利雷达 | Astro + Vue 3 + TypeScript | 读者独立搜索、筛选、比较资源，核实资格与成本后前往提供方。需要跟踪变化时可进入 App |
 
-[TideTrace-Web](https://github.com/CyrilPeng/TideTrace-Web) 独立维护公开站点。两个入口共享公开组件和静态资源。预览、管理会话、草稿与非公开数据均不得进入发布产物。
+[TideTrace-Web](https://github.com/KnowAndShare-Dev/TideTrace-Web) 独立维护公开站点。两个入口共享公开组件和静态资源。预览、管理会话、草稿与非公开数据均不得进入发布产物。
 
 福利雷达在产品上独立使用，网址采用官网主域名下的 `/deals/` 路径。文章、事件、作者页和 RSS 同样使用主域名。所有站内链接、分享摘要与站点地图以[公开地址表](15-distribution.md)为准。
 
