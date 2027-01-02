@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:collection/collection.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/legacy.dart';
@@ -27,6 +28,25 @@ const readerCollections = {
   'claims': '已领取',
 };
 
+bool sameReadingCard(Story left, Story right) =>
+    left.key == right.key &&
+    const DeepCollectionEquality().equals(left.card, right.card);
+
+Story _withoutClaim(Story story) {
+  if (!story.isDeal) return story;
+  final deal = story.deal.data;
+  return Story(story.space, {
+    ...story.card,
+    'deal': {
+      ...deal,
+      'claim_url': null,
+      if (deal['status'] == 'verified') 'status': 'pending',
+    },
+  }, story.detail);
+}
+
+typedef ReadingContent = ({Story story, Story current});
+
 class ReaderModel extends ChangeNotifier {
   ReaderModel(
     this.store,
@@ -47,6 +67,11 @@ class ReaderModel extends ChangeNotifier {
     store,
     transport,
     onRemindersRemoved: reminders.cancelWithdrawn,
+    onWithdrawn: (space, entries) async {
+      if (entries.any((row) => !has('gone/$space', row.str('id')))) {
+        await _serialize(reload);
+      }
+    },
   );
   late final FeedService feeds = FeedService(store, transport);
   final ReaderConfig config;
@@ -77,10 +102,23 @@ class ReaderModel extends ChangeNotifier {
   Map<String, Json> entries(String bucket) => _records[bucket] ?? const {};
   Json? record(String bucket, String id) => entries(bucket)[id];
   bool has(String bucket, String id) => record(bucket, id) != null;
-  bool gone(String key) =>
-      has('gone/${key.split(':').first}', key.split(':').last);
-  bool read(Story story) =>
-      (record('seen', story.key)?.integer('revision') ?? 0) >= story.revision;
+  bool gone(String key) {
+    final parts = key.split(':');
+    return has('gone/${parts.first}', parts.last) ||
+        (edition(parts.first)?.removed.contains(parts.last) ?? false);
+  }
+
+  Story? published(Story story) => edition(
+    story.space,
+  )?.stories.firstWhereOrNull((entry) => entry.id == story.id);
+
+  bool read(Story story) {
+    final revision = record('seen', story.key)?.integer('revision') ?? 0;
+    return story.isDeal
+        ? revision == story.revision
+        : revision >= story.revision;
+  }
+
   List<Story> get visible =>
       issue?.stories
           .where(
@@ -299,8 +337,9 @@ class ReaderModel extends ChangeNotifier {
 
   Future<Story?> lookup(String key, {bool offline = false}) async {
     if (gone(key)) return null;
+    if (offline) return (await offlineReading(key))?.story;
     for (final bucket in [
-      if (!offline) 'articles',
+      'articles',
       'offline',
       'saved',
       'later',
@@ -310,10 +349,51 @@ class ReaderModel extends ChangeNotifier {
     ]) {
       final data = await store.get(bucket, key);
       if (data != null && data['card'] is Json && !gone(key)) {
-        return Story.restore(data);
+        final story = Story.restore(data);
+        if (bucket != 'articles' && story.isDeal) {
+          return published(story) ?? _withoutClaim(story);
+        }
+        return story;
       }
     }
     return null;
+  }
+
+  Future<ReadingContent?> offlineReading(String key) async {
+    if (gone(key)) return null;
+    final row = await store.get('offline', key);
+    if (row == null) return null;
+    final copy = Story.restore(row);
+    final current =
+        await service.cachedArticle(copy) ??
+        published(copy) ??
+        _withoutClaim(copy);
+    if (gone(key) ||
+        !copy.canSaveOffline ||
+        !current.card.flag('allow_offline', true)) {
+      return null;
+    }
+    return (
+      story: current.revision == copy.revision
+          ? current.withDetail(copy.detail)
+          : _withoutClaim(copy),
+      current: current,
+    );
+  }
+
+  Future<void> verifyDeal(Story expected) async {
+    try {
+      final current = await service.cachedArticle(expected);
+      if (current == null ||
+          !current.isDeal ||
+          gone(expected.key) ||
+          !sameReadingCard(expected, current)) {
+        throw const UserProblem('福利条件已改变，请重新核实');
+      }
+    } on UserProblem {
+      await _serialize(reload);
+      rethrow;
+    }
   }
 
   Future<Story> detail(Story story) async {
@@ -329,7 +409,8 @@ class ReaderModel extends ChangeNotifier {
     try {
       return await service.read(story, originFor(story.space));
     } catch (_) {
-      if (await store.get('gone/${story.space}', story.id) != null) {
+      if (!gone(story.key) &&
+          await store.get('gone/${story.space}', story.id) != null) {
         await _serialize(reload);
       }
       rethrow;
@@ -417,7 +498,12 @@ class ReaderModel extends ChangeNotifier {
   Future<void> viewed(Story story) => _serialize(() async {
     if (gone(story.key)) return;
     final prior = record('seen', story.key)?.integer('revision') ?? 0;
-    if (prior > story.revision) return;
+    if (story.isDeal) {
+      final current = published(story);
+      if (current != null && !sameReadingCard(story, current)) return;
+    } else if (prior > story.revision) {
+      return;
+    }
     await _write([
       Mutation('seen', story.key, {
         'revision': story.revision,

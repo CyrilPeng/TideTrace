@@ -51,16 +51,14 @@ final class ScriptRuntime {
   Future<Object?> run(String script, Object? input) =>
       start(script, input).result;
 
-  ScriptTask start(String script, Object? input) {
-    final task = ScriptTask._();
-    task._start(this, script, input);
-    return task;
-  }
+  ScriptTask start(String script, Object? input) =>
+      ScriptTask._(this, script, input);
+
+  ScriptTask startValidation(String script) =>
+      ScriptTask._(this, script, null, validateOnly: true);
 }
 
 final class ScriptTask {
-  ScriptTask._();
-
   final _result = Completer<Object?>();
   final _clock = Stopwatch()..start();
   ReceivePort? _messages;
@@ -71,7 +69,12 @@ final class ScriptTask {
 
   void cancel() => _finish(error: const ScriptException('cancelled'));
 
-  void _start(ScriptRuntime limits, String script, Object? input) {
+  ScriptTask._(
+    ScriptRuntime limits,
+    String script,
+    Object? input, {
+    bool validateOnly = false,
+  }) {
     try {
       final budget = _Budget(limits, _clock);
       if (script.length > limits.maxSourceLength) {
@@ -98,6 +101,7 @@ final class ScriptTask {
         _launch((
           script: script,
           input: snapshot,
+          validateOnly: validateOnly,
           budget: budget,
           reply: messages.sendPort,
         )),
@@ -157,15 +161,17 @@ final class ScriptTask {
 typedef _Request = ({
   String script,
   Object? input,
+  bool validateOnly,
   _Budget budget,
   SendPort reply,
 });
 
 void _execute(_Request request) {
-  final (:script, :input, :budget, :reply) = request;
+  final (:script, :input, :validateOnly, :budget, :reply) = request;
   try {
     budget.checkTime();
     final program = _Parser(_Lexer(script, budget)).parse();
+    if (validateOnly) Isolate.exit(reply, (value: null));
     final output = _Interpreter(budget, input).run(program);
     final result = budget.copyJson(output, inputSide: false);
     budget.checkTime();

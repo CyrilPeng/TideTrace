@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:dio/dio.dart' show CancelToken;
@@ -55,6 +56,95 @@ void main() {
         expect(cards[0], cards[1]);
       },
     );
+
+    for (final runtime in ['json', 'script']) {
+      test(
+        '$runtime rejects conflicting detail identities and revisions',
+        () async {
+          final files = SourceFixtures.files();
+          final reader = SourceReader(SourceFixtureTransport(files));
+          final definition = SourceFixtures.definition(runtime);
+          final grants = definition.manifest.domains;
+          final page = await reader.debugList(
+            definition,
+            grantedDomains: grants,
+          );
+          final story = page.stories.first;
+          final address =
+              '${SourceFixtures.contentOrigin}/$runtime/detail-tide-1.json';
+          Future<SourceStory> read(Json data) {
+            files[address] = utf8.encode(jsonEncode(data));
+            return reader.debugDetail(
+              definition,
+              story,
+              grantedDomains: grants,
+            );
+          }
+
+          for (final conflict in [
+            SourceFixtures.detail('tide-2'),
+            SourceFixtures.detail(story.id)..['revision'] = 2,
+            SourceFixtures.detail(story.id)..['id'] = null,
+            SourceFixtures.detail(story.id)..['revision'] = '1',
+            SourceFixtures.detail(story.id)..remove('id'),
+            SourceFixtures.detail(story.id)..remove('revision'),
+          ]) {
+            await expectLater(read(conflict), throwsA(isA<SourceProblem>()));
+          }
+          final valid = await read(SourceFixtures.detail(story.id));
+          expect(valid.detail['id'], story.id);
+          expect(valid.detail['revision'], 1);
+        },
+      );
+    }
+
+    test('validates page and cursor before sending a request', () async {
+      final transport = SourceFixtureTransport(SourceFixtures.files());
+      final reader = SourceReader(transport);
+      final definition = SourceFixtures.definition('json');
+      Future<SourcePage> fetch(int page, String? cursor) => reader.debugList(
+        definition,
+        page: page,
+        cursor: cursor,
+        grantedDomains: definition.manifest.domains,
+      );
+      await expectLater(fetch(0, null), throwsA(_code('FORMAT')));
+      await expectLater(fetch(1, '2'), throwsA(_code('FORMAT')));
+      await expectLater(fetch(2, ''), throwsA(_code('FORMAT')));
+      await expectLater(fetch(2, ' '), throwsA(_code('FORMAT')));
+      await expectLater(fetch(2, 'x' * 1025), throwsA(_code('LIMIT')));
+      final singlePage = SourceFixtures.definitionJson('json')
+        ..['capabilities'] = ['list', 'detail'];
+      await expectLater(
+        reader.debugList(
+          SourceDefinition.fromJson(singlePage),
+          cursor: 'next',
+          grantedDomains: definition.manifest.domains,
+        ),
+        throwsA(_code('CAPABILITY')),
+      );
+      expect(transport.requests, isEmpty);
+    });
+
+    test('forwards an opaque cursor independently of the page number', () async {
+      const cursor = 'part/2?name=甲&more=1';
+      final data = SourceFixtures.definitionJson('json');
+      data['list']['path'] = '/page/{page}?after={cursor}';
+      final definition = SourceDefinition.fromJson(data);
+      final address =
+          '${SourceFixtures.contentOrigin}/page/2?after=${Uri.encodeComponent(cursor)}';
+      final transport = SourceFixtureTransport({
+        address: utf8.encode(jsonEncode(SourceFixtures.page(2))),
+      });
+      final result = await SourceReader(transport).debugList(
+        definition,
+        page: 2,
+        cursor: cursor,
+        grantedDomains: definition.manifest.domains,
+      );
+      expect(result.stories.single.id, 'tide-3');
+      expect(transport.requests.single.queryParameters, {'after': cursor});
+    });
 
     test(
       'host spaces ignore malicious content identities and isolate sources',

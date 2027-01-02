@@ -299,8 +299,8 @@ class LocalStore extends GeneratedDatabase {
       final cached = await get('articles', story.key);
       if (cached != null) {
         final prior = Story.restore(cached);
-        if (story.revision < prior.revision) {
-          throw const FormatException('条目修订回退');
+        if (previous == edition.sequence && story.revision != prior.revision) {
+          throw const FormatException('同一批次的条目修订不一致');
         }
         if (!story.hasDetail &&
             prior.hasDetail &&
@@ -323,8 +323,10 @@ class LocalStore extends GeneratedDatabase {
   Future<bool> cacheDetail(Story story) => transaction(() async {
     if (await get('gone/${story.space}', story.id) != null) return false;
     final current = await get('articles', story.key);
-    if (current != null && Story.restore(current).revision > story.revision) {
-      return false;
+    if (current != null) {
+      final card = Story.restore(current);
+      if (card.revision != story.revision) return false;
+      story = card.withDetail(story.detail);
     }
     await put('articles', story.key, story.toJson());
     return true;

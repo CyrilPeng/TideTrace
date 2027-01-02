@@ -17,6 +17,7 @@ class ReaderConfig {
     this.feedback,
     this.market,
     this.updates,
+    this.updateChannel = 'direct',
     this.version = '1.0.0-dev.1',
     this.commit = '',
   });
@@ -25,6 +26,7 @@ class ReaderConfig {
   final Uri? feedback;
   final Uri? market;
   final Uri? updates;
+  final String updateChannel;
   final String version;
   final String commit;
 
@@ -40,6 +42,10 @@ class ReaderConfig {
       feedback: optional(const String.fromEnvironment('TIDETRACE_FEEDBACK')),
       market: optional(const String.fromEnvironment('TIDETRACE_MARKET')),
       updates: optional(const String.fromEnvironment('TIDETRACE_UPDATES')),
+      updateChannel: const String.fromEnvironment(
+        'TIDETRACE_UPDATE_CHANNEL',
+        defaultValue: 'direct',
+      ),
       version: const String.fromEnvironment(
         'TIDETRACE_VERSION',
         defaultValue: '1.0.0-dev.1',
@@ -49,7 +55,9 @@ class ReaderConfig {
   }
 
   String? linkedItem(Uri link) {
-    if (link.userInfo.isNotEmpty ||
+    if (!link.hasAuthority ||
+        link.host.isEmpty ||
+        link.userInfo.isNotEmpty ||
         link.hasQuery ||
         link.hasFragment ||
         link.authority.contains('@')) {
@@ -60,6 +68,7 @@ class ReaderConfig {
       return null;
     }
     final parts = [if (custom) link.host, ...link.pathSegments];
+    if (parts.length == 3 && parts.last.isEmpty) parts.removeLast();
     if (parts.length != 2 ||
         !const {'deals', 'article', 'event'}.contains(parts.first)) {
       return null;

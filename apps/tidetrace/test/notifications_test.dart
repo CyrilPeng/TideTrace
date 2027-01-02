@@ -271,6 +271,53 @@ void main() {
     expect(backend.shown.single.revision, 3);
   });
 
+  test(
+    'an early pause cancels the deadline without losing the follow',
+    () async {
+      final (model, backend, transport, story) = await reminderFixture();
+      expect(backend.scheduled, contains(story.key));
+      transport.data = advancedEdition(transport.data, 'signal');
+      final card = transport.data
+          .record('home')
+          .objects('items')
+          .firstWhere((row) => row['id'] == story.id);
+      card.record('deal').addAll({'status': 'paused', 'claim_url': null});
+      await model.refresh();
+      expect(model.failure(officialSpace), isNull);
+      expect(backend.scheduled, isEmpty);
+      expect(model.has('following', story.key), isTrue);
+      expect(model.has('reminders', story.key), isTrue);
+      await model.setReminder(story, false);
+      await model.setReminder(story, true);
+      expect(backend.scheduled, isEmpty);
+      transport.data = advancedEdition(transport.data, 'signal');
+      transport.data
+              .record('home')
+              .objects('items')
+              .firstWhere((row) => row['id'] == story.id)['deal'] =
+          story.deal.data;
+      await model.refresh();
+      expect(backend.scheduled, contains(story.key));
+    },
+  );
+
+  test('deadline must still be verified after quiet hours', () async {
+    final (model, _, _, story) = await reminderFixture();
+    final proposed = story.deal.ends!.subtract(deadlineLead);
+    final limited = Story(story.space, {
+      ...story.card,
+      'deal': {
+        ...story.deal.data,
+        'valid_until': stamp(proposed.add(const Duration(minutes: 15))),
+      },
+    });
+    final local = proposed.toLocal();
+    final start = local.hour * 60 + local.minute;
+    final quiet = QuietHours(start, (start + 30) % 1440);
+    expect(const QuietHours(0, 0).deadlineFor(limited, model.now()), proposed);
+    expect(quiet.deadlineFor(limited, model.now()), isNull);
+  });
+
   test('withdrawal cancels notifications even if the home fails', () async {
     final (model, backend, transport, story) = await reminderFixture();
     transport.data.record('withdrawals')['entries'] = [
@@ -421,7 +468,15 @@ void main() {
       config.linkedItem(Uri.parse('https://tidetrace.example/event/signal')),
       'signal',
     );
+    expect(
+      config.linkedItem(Uri.parse('https://tidetrace.example/event/signal/')),
+      'signal',
+    );
+    expect(config.linkedItem(Uri.parse('tidetrace://deals/paper/')), 'paper');
     for (final address in [
+      'https://tidetrace.example/event/signal//',
+      'https:/event/signal',
+      'https:///deals/paper',
       'https://other.example/deals/paper',
       'https://tidetrace.example/deals/paper?token=secret',
       'https://tidetrace.example/settings',

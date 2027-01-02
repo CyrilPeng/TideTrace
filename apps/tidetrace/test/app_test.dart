@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:dio/dio.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:tidetrace/app.dart';
 import 'package:tidetrace/core/config.dart';
@@ -47,6 +48,32 @@ fixture() async {
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+
+  testWidgets('one cold-start app link creates one reader route', (
+    tester,
+  ) async {
+    final (model, extensions, sources, _) = await fixture();
+    const address = 'tidetrace://event/signal';
+    final messenger = tester.binding.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(
+      const MethodChannel('com.llfbandit.app_links/messages'),
+      (call) async => call.method == 'getInitialLink' ? address : null,
+    );
+    messenger.setMockStreamHandler(
+      const EventChannel('com.llfbandit.app_links/events'),
+      MockStreamHandler.inline(
+        onListen: (_, events) => events.success(address),
+      ),
+    );
+    await tester.pumpWidget(
+      TideApp(model: model, extensions: extensions, sources: sources),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('事件阅读'), findsOneWidget);
+    await tester.tap(find.byType(BackButton));
+    await tester.pumpAndSettle();
+    expect(find.text('离线样刊'), findsOneWidget);
+  });
 
   testWidgets(
     'mobile reads an event and desktop keeps list and reader together',

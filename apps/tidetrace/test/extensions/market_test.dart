@@ -281,6 +281,74 @@ void main() {
     expect(other.installed.single.grants, isEmpty);
   });
 
+  test('X02 隔离损坏的安装项，保留其他授权及双频道撤回历史', () {
+    PluginHost open([Json? state]) => PluginHost(
+      platform: 'windows',
+      testMarket: true,
+      productionMarket: true,
+      developerMode: true,
+      state: state,
+    );
+
+    final host = open()
+      ..refresh(indexBytes)
+      ..refresh(productionIndex(), channel: 'production');
+    confirm(host, byline(host, '1.0.0'));
+    final official = host.prepareMarket(
+      productionEntry(host, '1.1.0'),
+      productionArtifact('1.1.0'),
+    );
+    confirm(host, official);
+    final local = host.prepareLocal(PluginProject.create('theme'));
+    confirm(host, local);
+    host.refresh(productionIndex(withdrawn: true), channel: 'production');
+    final state = host.toJson();
+    final records = state.objects('installed');
+    for (final damaged in [
+      {...records[1], 'digest': '0' * 64},
+      {...records[1], 'source': '%%%'},
+      {...records[1], 'version': '9.0.0'},
+      null,
+    ]) {
+      final restored = open({
+        ...state,
+        'installed': [records.first, damaged, records.last],
+      });
+      expect(restored.installed.map((item) => item.key), [key, local.key]);
+      expect(restored.installed.every((item) => item.enabled), isTrue);
+      expect(
+        () => restored.prepareEnable(official.key),
+        problem('UNAVAILABLE'),
+      );
+      final reopened = open(restored.toJson());
+      expect(reopened.revision, 15);
+      expect(reopened.revisionFor('production'), 5);
+      expect(productionEntry(reopened, '1.1.0').withdrawn, isTrue);
+      expect(
+        () => reopened.refresh(productionIndex(), channel: 'production'),
+        problem('STALE'),
+      );
+      final revived = readObject(utf8.decode(productionIndex()))
+        ..['revision'] = 6;
+      expect(
+        () => reopened.refresh(encode(revived), channel: 'production'),
+        problem('WITHDRAWN'),
+      );
+    }
+    final conflicting = open({
+      ...state,
+      'installed': [
+        ...records,
+        {...records.first, 'grants': []},
+      ],
+    });
+    expect(() => conflicting.prepareEnable(key), problem('UNAVAILABLE'));
+    expect(conflicting.theme(local.key), contains('seed'));
+    for (final field in ['index', 'productionIndex']) {
+      expect(() => open({...state, field: '%%%'}), problem('STATE'));
+    }
+  });
+
   test('X02 同名本地身份单独授权、离线重开、关闭再开启开发者模式', () {
     final host = market()..refresh(indexBytes);
     final approved = byline(host, '1.0.0');
@@ -524,6 +592,38 @@ void main() {
     );
   });
 
+  test('X02 审核地址拒绝空查询、片段和用户信息，允许路径中的编码字符', () {
+    final host = production()
+      ..refresh(productionIndex(), channel: 'production');
+    final plan = host.prepareMarket(
+      productionEntry(host, '1.1.0'),
+      productionArtifact('1.1.0'),
+    );
+    confirm(host, plan);
+    final next = readObject(utf8.decode(productionIndex(withdrawn: true)));
+    final review = next.objects('plugins').last.record('review');
+    for (final evidence in [
+      '$productionEvidence?',
+      '$productionEvidence#',
+      '$productionEvidence?#',
+      '$productionEvidence?ref=1',
+      '$productionEvidence#note',
+      'https://@example.invalid/reviews/synthetic',
+    ]) {
+      review['evidence'] = evidence;
+      expect(
+        () => host.refresh(encode(next), channel: 'production'),
+        problem('EVIDENCE'),
+        reason: evidence,
+      );
+      expect(host.revisionFor('production'), 4);
+    }
+    review['evidence'] = '$productionEvidence/note@2%3F%23';
+    host.refresh(encode(next), channel: 'production');
+    expect(host.installed.single.enabled, isFalse);
+    expect(host.installed.single.grants, isEmpty);
+  });
+
   test('X03 生产在线入口固定官方 HTTPS origin 并只请求索引内制品', () async {
     final transport = MarketTransport(productionIndex(), {
       'artifacts/$productionId/1.0.0.json': productionArtifact('1.0.0'),
@@ -557,6 +657,95 @@ void main() {
         'https://plugins.tidetrace.example/artifacts/$productionId/1.0.0.json',
       ),
     ]);
+  });
+
+  test('X02 停用、移除或关闭开发者模式后默认分享回到内置方式', () async {
+    final store = LocalStore.memory();
+    addTearDown(store.close);
+    final transport = MarketTransport(indexBytes, const {});
+    final host = market();
+    final project = PluginProject.create('share');
+    final local = host.prepareLocal(project);
+    confirm(host, local);
+    final state = host.toJson();
+    state.objects('installed').single['digest'] = '0' * 64;
+    await store.put('extensionState', 'host', state);
+    await store.put('extensionState', 'preferences', {
+      'developerMode': true,
+      'activeShare': local.key,
+    });
+    final controller = await ExtensionController.load(store, transport, null);
+    addTearDown(controller.dispose);
+    expect(controller.activeShare, isNull);
+    expect(controller.host.installed, isEmpty);
+    Future<void> selectLocal() async {
+      final plan = controller.host.prepareLocal(project);
+      expect(plan.added, project.manifest.permissions);
+      await controller.install(plan, plan.added);
+      expect(controller.activeShare, isNull);
+      await controller.selectShare(plan.key);
+      expect(controller.activeShare, plan.key);
+    }
+
+    await selectLocal();
+    await controller.disable(local.key);
+    expect(controller.activeShare, isNull);
+    await selectLocal();
+    await controller.remove(local.key);
+    expect(controller.activeShare, isNull);
+    await selectLocal();
+    await controller.setDeveloperMode(false);
+    expect(controller.activeShare, isNull);
+    final reopened = await ExtensionController.load(store, transport, null);
+    addTearDown(reopened.dispose);
+    expect(reopened.activeShare, isNull);
+    expect(reopened.host.installed.single.grants, isEmpty);
+    expect(
+      () => reopened.host.share(
+        local.key,
+        title: '合成',
+        url: 'https://example.org',
+      ),
+      problem('DISABLED'),
+    );
+  });
+
+  test('X02 默认分享离线可用，撤回后即时失效，重启后保留撤回', () async {
+    final store = LocalStore.memory();
+    addTearDown(store.close);
+    final index = List<int>.of(productionIndex());
+    final transport = MarketTransport(index, const {});
+    Future<ExtensionController> load() async {
+      final controller = await ExtensionController.load(
+        store,
+        transport,
+        PluginMarket.officialProductionOrigin,
+      );
+      addTearDown(controller.dispose);
+      return controller;
+    }
+
+    final controller = await load();
+    final host = controller.host;
+    final plan = host.prepareMarket(
+      productionEntry(host, '1.1.0'),
+      productionArtifact('1.1.0'),
+    );
+    await controller.install(plan, plan.added);
+    await controller.selectShare(plan.key);
+    host.offline();
+    expect(controller.activeShare, plan.key);
+    index
+      ..clear()
+      ..addAll(productionIndex(withdrawn: true));
+    await controller.refresh(channel: 'production');
+    expect(controller.activeShare, isNull);
+    expect(host.installed.single.grants, isEmpty);
+    index.clear();
+    final reopened = await load();
+    expect(reopened.activeShare, isNull);
+    expect(reopened.host.revisionFor('production'), 5);
+    expect(reopened.host.installed.single.enabled, isFalse);
   });
 
   test('X03 控制器仅从匹配的编译配置开启生产市场', () async {

@@ -10,10 +10,13 @@ iOS 的最低版本为 13.0。Runner 通过 CocoaPods 静态链接插件，以�
 
 ### 编译时客户端配置
 
+Linux 任务还在 `packages/tidetrace_runtime` 独立执行格式、静态分析和 `dart test`。脚本安装前的语法校验和执行预算与客户端集成测试一同阻断不合格构建。
+
 五端构建统一使用 `--dart-define-from-file` 读取临时 JSON 文件，不把配置拼接成 Bash 或 PowerShell 源码。文件只含字符串定义，其中 `TIDETRACE_VERSION` 来自 `apps/tidetrace/pubspec.yaml` 的版本名并去掉 `+buildNumber`，保留预发布后缀；`TIDETRACE_COMMIT` 是当前 `github.sha`。制品清单仍保留完整 Pub 版本。
 
 - PR、主线提交以及手动选择 `sample` 时，只生成版本与提交定义，不读取仓库变量或秘密，客户端继续使用完全离线的合成样刊。
 - 手动选择 `configured-lab` 时，仅从同名 Repository Variables 读取 `TIDETRACE_API`、`TIDETRACE_SITE`、`TIDETRACE_FEEDBACK`、`TIDETRACE_MARKET`、`TIDETRACE_UPDATES`。API 与 SITE 必填，其余可留空；缺失或格式错误会在构建前明确失败。
+- `configured-lab` 还支持通过仓库变量 `TIDETRACE_UPDATE_CHANNEL` 选择检查更新的渠道。默认 `direct` 表示官网直装，`store` 用于演练商店更新。其他取值会使配置检查失败。
 - 所有服务地址必须是公开 HTTPS 根地址，不得包含凭据、空白、路径、查询或片段；拒绝 `.example`、localhost、本地域名、私网及其他非公开 IP。地址属于构建标识而非秘密，不得改用 Secrets 注入令牌。
 - `configured-lab` 还会把 `TIDETRACE_SITE` 的公开域名写入 Android 深链过滤器和 Apple Associated Domains 临时构建文件。四处声明必须同时匹配且仍含唯一示例占位才会修改；IP、非 443 端口、示例域名、文件缺失或已配置状态都会失败。`sample` 不执行此步骤，也不读取仓库变量。
 - `configured-lab` 仍使用测试应用标识和原有临时调试、无签名或 ad-hoc 签名语义，只产生 LAB 候选。它不代表生产验收、公开下载或部署，也不会自动执行这些操作。

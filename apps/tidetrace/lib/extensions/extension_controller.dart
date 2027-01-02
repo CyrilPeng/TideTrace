@@ -29,8 +29,10 @@ class ExtensionController extends ChangeNotifier {
     this.host,
     this.market,
     this.productionMarket,
-    Json preferences,
-  ) : _preferences = preferences;
+    this._preferences,
+  ) {
+    _clearInvalidShare();
+  }
 
   final LocalStore store;
   final Transport transport;
@@ -91,9 +93,17 @@ class ExtensionController extends ChangeNotifier {
   String? get activeTheme => _preferences.str('activeTheme').isEmpty
       ? null
       : _preferences.str('activeTheme');
-  String? get activeShare => _preferences.str('activeShare').isEmpty
-      ? null
-      : _preferences.str('activeShare');
+  String? get activeShare {
+    final key = _preferences.str('activeShare');
+    return host.canShare(key) ? key : null;
+  }
+
+  void _clearInvalidShare() {
+    if (_preferences.containsKey('activeShare') && activeShare == null) {
+      _preferences = {..._preferences}..remove('activeShare');
+    }
+  }
+
   Json get themeOverrides {
     final key = activeTheme;
     if (key == null) return const {};
@@ -202,6 +212,7 @@ class ExtensionController extends ChangeNotifier {
   );
 
   Future<void> _save() async {
+    _clearInvalidShare();
     await store.transaction(() async {
       await store.put('extensionState', 'host', host.toJson());
       await store.put('extensionState', 'preferences', _preferences);

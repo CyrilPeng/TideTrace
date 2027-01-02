@@ -114,6 +114,10 @@ def build_config(mode, pubspec, commit, repository_values=None):
     if mode != CONFIGURED_LAB:
         raise ClientConfigError(f'Unsupported client configuration mode: {mode}')
     values = repository_values or {}
+    channel = values.get('CLIENT_REPO_UPDATE_CHANNEL') or 'direct'
+    if channel not in ('direct', 'store'):
+        raise ClientConfigError('TIDETRACE_UPDATE_CHANNEL must be direct or store')
+    config['TIDETRACE_UPDATE_CHANNEL'] = channel
     for define, (environment, required) in VARIABLES.items():
         value = values.get(environment)
         if required and not value:
@@ -145,6 +149,7 @@ def main(argv=None):
         values = None
         if arguments.mode == CONFIGURED_LAB:
             values = {environment: os.environ.get(environment) for environment, _ in VARIABLES.values()}
+            values['CLIENT_REPO_UPDATE_CHANNEL'] = os.environ.get('CLIENT_REPO_UPDATE_CHANNEL')
         config = build_config(arguments.mode, arguments.pubspec, arguments.commit, values)
         write_config(config, arguments.output)
     except (ClientConfigError, OSError) as error:

@@ -61,7 +61,7 @@ class FeedService {
         'title': entry.title,
         'summary': entry.summary,
         'publisher': parsed.title.isEmpty ? feed.str('title') : parsed.title,
-        'byline': entry.author,
+        if (entry.author.isNotEmpty) 'byline': entry.author,
         'published_at': stamp(
           published ?? DateTime.fromMillisecondsSinceEpoch(0, isUtc: true),
         ),

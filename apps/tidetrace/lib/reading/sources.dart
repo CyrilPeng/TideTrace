@@ -25,7 +25,6 @@ class _ExtensionSourcesScreenState
   @override
   Widget build(BuildContext context) {
     final sources = ref.watch(sourceProvider);
-    final model = ref.watch(readerProvider);
     final installed = sources.host.installed;
     return Screen(
       title: '第三方扩展源',
@@ -47,7 +46,7 @@ class _ExtensionSourcesScreenState
           const Section('已安装来源'),
           if (installed.isEmpty)
             const Blank('默认没有第三方源', '标准 RSS 请前往“订阅”添加。扩展源适合需要列表、分页或详情映射的来源。'),
-          for (final source in installed)
+          for (final source in installed) ...[
             _InstalledSource(
               source: source,
               selected: _selected == source.space,
@@ -56,6 +55,9 @@ class _ExtensionSourcesScreenState
                     _selected = _selected == source.space ? null : source.space,
               ),
             ),
+            if (_selected == source.space)
+              _SourceStories(key: ValueKey(source.space), source: source),
+          ],
           Section(
             '我的源仓库',
             caption: '${sources.host.repositories.length} 个 · 仓库身份与地址绑定',
@@ -79,8 +81,6 @@ class _ExtensionSourcesScreenState
             icon: const Icon(Icons.menu_book_outlined),
             label: const Text('Source SDK 与自设测试仓库'),
           ),
-          if (_selected != null)
-            _SourceStories(space: _selected!, model: model),
         ],
       ),
     );
@@ -327,11 +327,13 @@ class _InstalledSource extends ConsumerWidget {
           OverflowBar(
             children: [
               TextButton.icon(
-                onPressed: source.enabled
-                    ? () => perform(context, () async {
-                        await sources.refresh(source);
-                        select();
-                      }, success: '来源已更新')
+                onPressed: source.enabled && !sources.loading(source)
+                    ? () {
+                        if (!selected) select();
+                        perform(context, () async {
+                          await sources.refresh(source);
+                        }, success: '来源已更新');
+                      }
                     : null,
                 icon: const Icon(Icons.refresh),
                 label: const Text('刷新'),
@@ -348,39 +350,51 @@ class _InstalledSource extends ConsumerWidget {
   }
 }
 
-class _SourceStories extends StatelessWidget {
-  const _SourceStories({required this.space, required this.model});
-  final String space;
-  final ReaderModel model;
+class _SourceStories extends ConsumerWidget {
+  const _SourceStories({super.key, required this.source});
+  final InstalledSource source;
 
   @override
-  Widget build(BuildContext context) => FutureBuilder<List<Story>>(
-    future: model.store
-        .list('articles')
-        .then(
-          (rows) => rows.values
-              .map(Story.restore)
-              .where((story) => story.space == space)
-              .toList(),
-        ),
-    builder: (context, snapshot) {
-      if (!snapshot.hasData) {
-        return const Center(child: CircularProgressIndicator());
-      }
-      if (snapshot.data!.isEmpty) {
-        return const Blank('尚未读取文章', '点击来源上的刷新，客户端只访问已授权域名。');
-      }
-      return Column(
-        children: [
-          const Section('来源文章'),
-          StoryGroup(
-            items: snapshot.data!,
-            model: model,
-            open: (story) => openStory(context, story),
-            showArt: false,
-          ),
-        ],
-      );
-    },
-  );
+  Widget build(BuildContext context, WidgetRef ref) {
+    final sources = ref.watch(sourceProvider);
+    final model = ref.watch(readerProvider);
+    final loading = sources.loading(source);
+    final hasNext = sources.canLoadNextPage(source);
+    return FutureBuilder<List<Story>>(
+      future: sources.stories(source),
+      builder: (context, snapshot) {
+        if (snapshot.hasError) {
+          return const Blank('读取本地文章失败', '请稍后重试。');
+        }
+        final stories = snapshot.data;
+        if (stories == null) {
+          return const Center(child: CircularProgressIndicator());
+        }
+        if (stories.isEmpty && !hasNext && !loading) {
+          return const Blank('尚未读取文章', '点击来源上的刷新，客户端只访问已授权域名。');
+        }
+        return Column(
+          children: [
+            const Section('来源文章'),
+            if (stories.isNotEmpty)
+              StoryGroup(
+                items: stories,
+                model: model,
+                open: (story) => openStory(context, story),
+                showArt: false,
+              ),
+            if (loading)
+              const LinearProgressIndicator()
+            else if (hasNext)
+              TextButton(
+                onPressed: () => perform(context, () async {
+                  await sources.loadNextPage(source);
+                }),
+                child: const Text('下一页'),
+              ),
+          ],
+        );
+      },
+    );
+  }
 }

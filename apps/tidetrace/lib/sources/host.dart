@@ -144,6 +144,21 @@ final class SourceHost {
     );
     final reason = incompatibility(definition);
     _check(reason == null, 'COMPATIBILITY', 'manifest', reason ?? '版本不兼容');
+    for (final (field, script) in [
+      ('list_script', definition.listScript),
+      ('detail_script', definition.detailScript),
+    ]) {
+      if (script == null) continue;
+      cancel?.throwIfCancelled();
+      final runtime = client.limits._runtimeFor(script, field);
+      await _guardScript(
+        runtime.startValidation(script),
+        client.limits.scriptTimeout,
+        cancel,
+        field: field,
+      );
+    }
+    cancel?.throwIfCancelled();
     final key = '$repositoryId:$sourceId';
     final current = _installed[key];
     if (current != null) {

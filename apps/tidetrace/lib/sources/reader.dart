@@ -101,19 +101,35 @@ final class SourceReader {
     SourceCancellation? cancel,
   ) async {
     _check(page > 0, 'FORMAT', 'page', '页码须为正整数');
+    final paginated = definition.manifest.capabilities.contains('pagination');
     _check(
-      page == 1 || definition.manifest.capabilities.contains('pagination'),
+      paginated || (page == 1 && cursor == null),
       'CAPABILITY',
       'pagination',
       '来源未声明分页能力',
     );
+    final endpoint = definition.list!;
+    final path = endpoint.str('path');
     _check(
-      cursor == null || cursor.length <= 1024,
+      cursor == null || cursor.length <= SourcePage.maxCursorLength,
       'LIMIT',
       'cursor',
       '分页游标过长',
     );
-    final endpoint = definition.list!;
+    _check(
+      cursor == null || SourcePage.validCursor(cursor),
+      'FORMAT',
+      'cursor',
+      '分页游标不能为空',
+    );
+    _check(
+      page == 1
+          ? cursor == null || !path.contains('{page}')
+          : cursor != null || !path.contains('{cursor}'),
+      'FORMAT',
+      'page',
+      '页码与分页游标不匹配',
+    );
     final uri = _requestUri(
       definition,
       endpoint,
@@ -166,17 +182,16 @@ final class SourceReader {
         ? null
         : _atPath(value, endpoint.str('next'));
     _check(
-      next == null ||
-          identical(next, _missing) ||
-          (next is String && next.isNotEmpty && next.length <= 1024),
+      next == null || identical(next, _missing) || SourcePage.validCursor(next),
       'FORMAT',
       'next',
-      '下一页游标须为空或非空字符串',
+      '下一页游标格式无效',
     );
+    _check(cursor == null || next != cursor, 'FORMAT', 'next', '分页游标重复');
     cancel?.throwIfCancelled();
     return SourcePage._(
       List.unmodifiable(stories),
-      next is String ? next : null,
+      paginated && next is String ? next : null,
     );
   }
 
@@ -209,8 +224,6 @@ final class SourceReader {
     final rawDetail = _object(output, 'detail.output');
     final detail = <String, dynamic>{
       ...rawDetail,
-      'id': story.id,
-      'revision': story.card['revision'],
       'references': rawDetail['references'] ?? const [],
     };
     _checkDepth(detail, limits.maxJsonDepth, 'detail.output');
@@ -250,32 +263,14 @@ final class SourceReader {
     String script,
     Json input,
     SourceCancellation? cancel,
-  ) async {
-    _check(
-      utf8.encode(script).length <= limits.maxScriptBytes,
-      'LIMIT',
-      'script',
-      '脚本源码超过大小限制',
+  ) {
+    cancel?.throwIfCancelled();
+    final runtime = limits._runtimeFor(script, 'script');
+    return _guardScript(
+      runtime.start(script, input),
+      limits.scriptTimeout,
+      cancel,
     );
-    final task = ScriptRuntime(
-      maxSourceLength: limits.maxScriptBytes,
-      maxSteps: limits.maxScriptSteps,
-      maxMemoryBytes: limits.maxScriptMemoryBytes,
-      timeout: limits.scriptTimeout,
-    ).start(script, input);
-    cancel?._tasks.add(task);
-    try {
-      return await _guard(
-        () => task.result,
-        cancel,
-        limits.scriptTimeout + const Duration(milliseconds: 20),
-        onTimeout: task.cancel,
-      );
-    } catch (error) {
-      throw _sourceError(error);
-    } finally {
-      cancel?._tasks.remove(task);
-    }
   }
 
   Uri _requestUri(

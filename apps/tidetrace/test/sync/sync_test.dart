@@ -121,6 +121,222 @@ void main() {
     expect(await phone.store.ids('saved'), [story.key]);
   });
 
+  for (final switchAccount in [false, true]) {
+    test('S03 切换${switchAccount ? '账户' : '目录'}只合并当前内容，保留各自的历史', () async {
+      final other = FakeDav();
+      final destination = switchAccount
+          ? directory
+          : Uri.parse('https://vault.example/other');
+      final user = switchAccount ? 'bob' : 'alice';
+      final second = SyncEngine(phone.store, other);
+      Future<SyncPreview> preview() => second.connect(
+        destination,
+        username: user,
+        password: 'test-password',
+      );
+
+      await phone.store.apply([feed()]);
+      final initial = await phone.engine.connect(
+        directory,
+        username: 'alice',
+        password: 'test-password',
+      );
+      await phone.engine.confirm(initial);
+      final original = server.file!;
+      final oldOp = readObject(original).objects('operations').single.str('op');
+      phone.engine.disconnect();
+      final first = await preview();
+      expect(first.localOnly.single.id, feedId);
+      expect(other.writes, 0);
+      second.disconnect();
+
+      await phone.write([feed(title: '仅旧目标的中间版本')]);
+      await phone.write([feed(title: '当前名称')]);
+      final cancelled = await preview();
+      expect(cancelled.localOnly.single.title, '当前名称');
+      expect((await phone.engine.status()).pending, 2);
+      second.disconnect();
+      expect((await phone.engine.status()).pending, 2);
+      expect(other.writes, 0);
+
+      await second.confirm(await preview());
+      final uploaded = readObject(other.file!).objects('operations').single;
+      expect(uploaded['parents'], isEmpty);
+      expect(uploaded.str('op'), isNot(oldOp));
+      expect(uploaded.record('value').str('title'), '当前名称');
+      expect(other.file, isNot(contains('仅旧目标的中间版本')));
+      expect(server.file, original);
+      expect((await second.status()).pending, 0);
+
+      await phone.store.apply([feed(title: '再次编辑')]);
+      await second.sync();
+      final reader = Device(other);
+      await reader.engine.confirm(
+        await reader.engine.connect(
+          destination,
+          username: user,
+          password: 'new',
+        ),
+      );
+      expect(await reader.title, '再次编辑');
+      expect(other.file, isNot(contains(oldOp)));
+
+      await phone.store.apply([Mutation.remove('feeds', feedId)]);
+      await second.sync();
+      await reader.engine.sync();
+      expect(await reader.title, isNull);
+      expect(server.file, original);
+
+      await phone.store.apply([feed(title: '重新添加')]);
+      final reopened = SyncEngine(phone.store, server);
+      final returning = await reopened.connect(
+        Uri.parse('$directory/'),
+        username: 'alice',
+        password: 'rotated',
+      );
+      expect(returning.conflicts, isEmpty);
+      await reopened.confirm(returning);
+      expect(server.file, contains('仅旧目标的中间版本'));
+      expect(server.file, isNot(contains(uploaded.str('op'))));
+      await desktop.engine.confirm(
+        await desktop.engine.connect(
+          directory,
+          username: 'alice',
+          password: 'pw',
+        ),
+      );
+      expect(await desktop.title, '重新添加');
+    });
+  }
+
+  test('S03 首次 PUT 丢回执后换目录，重试原目录仍沿用操作标识', () async {
+    await phone.store.apply([feed()]);
+    server.loseReceipt = true;
+    await expectLater(phone.join(), problem('重试'));
+    final original = server.file!;
+    final other = FakeDav();
+    final second = SyncEngine(phone.store, other);
+    final next = Uri.parse('https://vault.example/other');
+    await second.confirm(await second.connect(next));
+    expect(other.file, isNotNull);
+    expect(other.file, isNot(original));
+    await phone.join();
+    expect(server.file, original);
+    expect(server.writes, 1);
+    expect((await phone.engine.status()).pending, 0);
+  });
+
+  test('S03 预览失效维持原目标，切换后旧会话须重新确认', () async {
+    await phone.write([feed()]);
+    await phone.join();
+    final original = server.file;
+    final other = FakeDav();
+    final second = SyncEngine(phone.store, other);
+    final destination = Uri.parse('https://vault.example/other');
+    final preview = await second.connect(destination);
+    await phone.write([feed(title: '预览后的变更')]);
+    await expectLater(second.confirm(preview), problem('预览'));
+    expect((await phone.engine.status()).pending, 1);
+    expect(other.writes, 0);
+    await second.confirm(await second.preview());
+    await phone.write([feed(title: '新目录中的变更')]);
+    await expectLater(phone.engine.sync(), problem('确认'));
+    expect(server.file, original);
+    expect((await second.status()).pending, 1);
+    await second.sync();
+    expect(other.file, contains('新目录中的变更'));
+  });
+
+  test('旧版同址账户用远端历史核对归属，预览保留未上传的删除', () async {
+    await desktop.write([feed()]);
+    await desktop.join();
+    final operation = readObject(server.file!).objects('operations').single;
+    final key = stableId('feeds\n$feedId');
+    final oldSession = {
+      'directory': directory.toString(),
+      'present': true,
+      'revision': 1,
+      'operations': [operation.str('op')],
+    };
+    await phone.store.apply([
+      Mutation('sync/state', 'session', oldSession),
+      Mutation('sync/items', key, {
+        'bucket': 'feeds',
+        'id': feedId,
+        'heads': [operation.str('op')],
+        'value': operation['value'],
+      }),
+    ]);
+    final other = FakeDav();
+    final second = SyncEngine(phone.store, other);
+    final empty = await second.connect(
+      directory,
+      username: 'bob',
+      password: 'pw',
+    );
+    expect(empty.localOnly, isEmpty);
+    await second.confirm(empty);
+    expect(other.writes, 0);
+    final preview = await phone.engine.connect(
+      directory,
+      username: 'alice',
+      password: 'pw',
+    );
+    expect(preview.localOnly.single.deleted, isTrue);
+    expect(await phone.store.get('sync/state', 'session'), oldSession);
+    await phone.engine.confirm(preview);
+    await desktop.engine.sync();
+    expect(await desktop.title, isNull);
+    expect(await phone.title, isNull);
+    expect(other.writes, 0);
+  });
+
+  test('旧版已知操作只有部分留在原目录时拒绝回退', () async {
+    await desktop.write([feed()]);
+    await desktop.join();
+    final original = server.file!;
+    final operation = readObject(original).objects('operations').single;
+    await phone.store.put('sync/state', 'session', {
+      'directory': directory.toString(),
+      'present': true,
+      'revision': 2,
+      'operations': [operation.str('op'), 'missing'],
+    });
+    await expectLater(phone.engine.connect(directory), problem('回退'));
+    expect(server.file, original);
+    expect(await phone.title, isNull);
+  });
+
+  test('S03 已确认的删除、冲突和回退检查只属于原账户', () async {
+    await phone.write([feed(), bookmark(story)]);
+    await phone.join();
+    final initial = server.file!;
+    await desktop.join();
+    await phone.write([Mutation.remove('saved', story.key), feed(title: '本机')]);
+    await desktop.write([feed(title: '另一设备')]);
+    await desktop.engine.sync();
+    expect((await phone.engine.sync()).conflicts, hasLength(1));
+
+    final other = FakeDav();
+    final second = SyncEngine(phone.store, other);
+    final preview = await second.connect(
+      directory,
+      username: 'bob',
+      password: 'pw',
+    );
+    expect(preview.localOnly.single.id, feedId);
+    expect(preview.conflicts, isEmpty);
+    expect((await phone.engine.status()).conflicts, hasLength(1));
+    expect((await second.confirm(preview)).conflicts, isEmpty);
+    expect(
+      readObject(other.file!).objects('operations').single.str('id'),
+      feedId,
+    );
+    expect(other.file, isNot(contains(story.key)));
+    server.file = initial;
+    await expectLater(phone.engine.connect(directory), problem('回退'));
+  });
+
   test('S03 提交被另一设备抢先，重取远端后条件写入', () async {
     await desktop.join();
     await phone.join();

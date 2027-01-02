@@ -550,6 +550,7 @@ class _AboutScreenState extends ConsumerState<AboutScreen> {
         platform: clientPlatform(),
         arch: clientArchitecture(),
         currentVersion: model.config.version,
+        channel: model.config.updateChannel,
       );
       if (!mounted) return;
       setState(() {

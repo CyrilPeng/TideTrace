@@ -120,6 +120,7 @@ jobs:
           CLIENT_REPO_FEEDBACK: ${{ vars.TIDETRACE_FEEDBACK }}
           CLIENT_REPO_MARKET: ${{ vars.TIDETRACE_MARKET }}
           CLIENT_REPO_UPDATES: ${{ vars.TIDETRACE_UPDATES }}
+          CLIENT_REPO_UPDATE_CHANNEL: ${{ vars.TIDETRACE_UPDATE_CHANNEL }}
         run: |
           ${{ runner.os == 'Windows' && 'python' || 'python3' }} tools/ci/client_config.py \
             --mode configured-lab --pubspec apps/tidetrace/pubspec.yaml --commit "$GITHUB_SHA" \
@@ -173,6 +174,13 @@ jobs:
           pod --version
 
       - run: flutter pub get --enforce-lockfile
+      - name: Check isolated source runtime
+        if: matrix.platform == 'linux'
+        working-directory: packages/tidetrace_runtime
+        run: |
+          dart format --output=none --set-exit-if-changed lib test
+          dart analyze --fatal-infos
+          dart test
       - name: Check client code
         if: matrix.platform == 'linux'
         run: |

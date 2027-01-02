@@ -66,6 +66,19 @@ class ClientConfigTest(unittest.TestCase):
         self.assertEqual(config['TIDETRACE_UPDATES'], 'https://8.8.8.8')
         self.assertNotIn('TIDETRACE_MARKET', config)
 
+    def test_configured_update_channel(self):
+        values = {
+            'CLIENT_REPO_API': 'https://api.tidetrace.dev',
+            'CLIENT_REPO_SITE': 'https://tidetrace.dev',
+            'CLIENT_REPO_UPDATE_CHANNEL': 'store',
+        }
+        config = self.config(client_config.CONFIGURED_LAB, values)
+        self.assertEqual(config['TIDETRACE_UPDATE_CHANNEL'], 'store')
+        self.assertNotIn('TIDETRACE_UPDATE_CHANNEL', self.config(client_config.SAMPLE, values))
+        values['CLIENT_REPO_UPDATE_CHANNEL'] = 'unknown'
+        with self.assertRaises(client_config.ClientConfigError):
+            self.config(client_config.CONFIGURED_LAB, values)
+
     def test_configured_lab_requires_api_and_site(self):
         for missing in ('CLIENT_REPO_API', 'CLIENT_REPO_SITE'):
             values = {

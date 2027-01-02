@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:tidetrace/core/edition.dart';
 import 'package:tidetrace/core/store.dart';
 import 'package:tidetrace/core/values.dart';
+import 'package:tidetrace/feeds/feed_service.dart';
 
 import 'fixtures.dart';
 
@@ -23,6 +24,91 @@ class FailingStore extends LocalStore {
 }
 
 void main() {
+  const feeds = {
+    'RSS':
+        '<rss version="2.0"><channel><title>日报</title><item>'
+        '<title>文章</title><link>https://news.example/1</link>'
+        '</item></channel></rss>',
+    'Atom':
+        '<feed xmlns="http://www.w3.org/2005/Atom"><title>日报</title>'
+        '<entry><title>文章</title><link href="https://news.example/1"/>'
+        '</entry></feed>',
+    'JSON Feed':
+        '{"version":"https://jsonfeed.org/version/1.1","title":"日报",'
+        '"items":[{"id":"1","title":"文章","url":"https://news.example/1"}]}',
+  };
+  for (final format in feeds.entries) {
+    test('S02/S03 无署名的 ${format.key} 收藏可备份、恢复和同步', () async {
+      final server = FakeDav();
+      final source = Device(server);
+      final service = FeedService(source.store, FakeDav()..file = format.value);
+      await service.importTargets([await service.probe(address)]);
+      await service.refresh((await source.store.get('feeds', feedId))!);
+      final article = Story.restore(
+        (await source.store.list('articles')).values.single,
+      );
+      expect(article.author, isEmpty);
+      expect(article.card.containsKey('byline'), isFalse);
+      final legacy = Story(article.space, {...article.card, 'byline': ''});
+      await source.store.apply([
+        bookmark(article),
+        bookmark(legacy, bucket: 'later'),
+      ]);
+
+      final backup = await source.engine.backup();
+      expect(backup.count, 3);
+      expect(backup.skipped, 0);
+      final restored = Device(server);
+      final preview = await restored.engine.previewBackup(backup.text);
+      expect(await restored.engine.restore(preview), 3);
+      for (final bucket in ['saved', 'later']) {
+        final data = await restored.store.get(bucket, article.key);
+        expect(Story.restore(data!).url, 'https://news.example/1');
+      }
+
+      await source.store.apply([bookmark(legacy)]);
+      expect((await source.join()).skipped, 0);
+      final other = Device(server);
+      await other.join();
+      expect(await other.store.ids('saved'), [article.key]);
+      expect(await other.store.ids('later'), isEmpty);
+      expect(server.file, isNot(contains('"byline":""')));
+    });
+  }
+
+  test('S02 旧文件可省略空署名，保留有效署名并拒绝错误类型', () async {
+    final target = Device(FakeDav());
+    String backupWith(Object author) => jsonEncode({
+      'version': 1,
+      'entries': [
+        {
+          'bucket': 'saved',
+          'id': story.key,
+          'value': {
+            'space': story.space,
+            'card': {
+              'id': story.id,
+              'title': story.title,
+              'url': story.url,
+              'byline': author,
+            },
+          },
+        },
+      ],
+    });
+    final blank = await target.engine.previewBackup(backupWith('  '));
+    expect(
+      blank.additions.single.value!.record('card'),
+      isNot(contains('byline')),
+    );
+    final signed = await target.engine.previewBackup(backupWith('编辑甲'));
+    expect(signed.additions.single.value!.record('card')['byline'], '编辑甲');
+    await expectLater(
+      target.engine.previewBackup(backupWith(3)),
+      problem('byline'),
+    );
+  });
+
   test('敏感订阅与文章地址不进入同步文件或本地备份', () async {
     final server = FakeDav();
     final phone = Device(server);

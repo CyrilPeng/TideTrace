@@ -72,7 +72,28 @@ Future<T> _guard<T>(
   }
 }
 
-Object _sourceError(Object error) {
+Future<Object?> _guardScript(
+  ScriptTask task,
+  Duration timeout,
+  SourceCancellation? cancel, {
+  String field = 'script',
+}) async {
+  cancel?._tasks.add(task);
+  try {
+    return await _guard(
+      () => task.result,
+      cancel,
+      timeout + const Duration(milliseconds: 20),
+      onTimeout: task.cancel,
+    );
+  } catch (error) {
+    throw _sourceError(error, scriptField: field);
+  } finally {
+    cancel?._tasks.remove(task);
+  }
+}
+
+Object _sourceError(Object error, {String scriptField = 'script'}) {
   if (error is SourceProblem) return error;
   if (error is ScriptException) {
     final code = switch (error.code) {
@@ -82,7 +103,7 @@ Object _sourceError(Object error) {
       'denied' => 'DENIED',
       _ => 'SCRIPT',
     };
-    return SourceProblem(code, 'script', error.message);
+    return SourceProblem(code, scriptField, error.message);
   }
   if (error is FormatException) {
     return SourceProblem('FORMAT', null, publicError(error));

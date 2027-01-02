@@ -194,7 +194,16 @@ final class SourceLimits {
       'script',
       '脚本资源限制超过运行时上限',
     );
-    ScriptRuntime(
+  }
+
+  ScriptRuntime _runtimeFor(String script, String field) {
+    _check(
+      utf8.encode(script).length <= maxScriptBytes,
+      'LIMIT',
+      field,
+      '脚本源码超过大小限制',
+    );
+    return ScriptRuntime(
       maxSourceLength: maxScriptBytes,
       maxSteps: maxScriptSteps,
       maxMemoryBytes: maxScriptMemoryBytes,

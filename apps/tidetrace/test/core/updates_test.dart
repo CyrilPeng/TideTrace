@@ -52,6 +52,42 @@ final class UpdateTransport implements Transport {
 }
 
 void main() {
+  test('build identifiers are distinct without changing SemVer priority', () {
+    final catalog = UpdateManifest.parse(
+      manifest([release(version: '1.1.0+42'), release(version: '1.1.0+43')]),
+    );
+    final versions = catalog.releases.map((entry) => entry.version).toList();
+    expect(versions.map((version) => version.toString()), [
+      '1.1.0+42',
+      '1.1.0+43',
+    ]);
+    expect(versions.first.compareTo(versions.last), 0);
+  });
+
+  test(
+    'store installs only see updates on their distribution channel',
+    () async {
+      final transport = UpdateTransport();
+      final service = UpdateService(
+        transport,
+        Uri.parse('https://tidetrace.example'),
+      );
+      Future<UpdateRelease?> check() => service.check(
+        platform: 'windows',
+        arch: 'x64',
+        currentVersion: '0.9.0',
+        channel: 'store',
+      );
+      expect(await check(), isNull);
+      transport.entry = release()
+        ..['channel'] = 'store'
+        ..['url'] = 'https://store.tidetrace.example/product'
+        ..remove('size')
+        ..remove('sha256');
+      expect((await check())?.channel, 'store');
+    },
+  );
+
   test(
     'parses a direct release and compares stable and prerelease versions',
     () {
@@ -113,6 +149,22 @@ void main() {
       );
     },
   );
+
+  test('requires catalog UTC precision and published release times', () {
+    for (final timestamp in [
+      '2027-01-01T00:00:00+00:00',
+      '2027-01-01T00:00:00.01Z',
+      '2027-01-02T00:00:00.001Z',
+    ]) {
+      final entry = release()..['releasedAt'] = timestamp;
+      expect(
+        () => UpdateManifest.parse(manifest([entry])),
+        throwsFormatException,
+      );
+    }
+    final valid = release()..['releasedAt'] = '2027-01-02T00:00:00.000Z';
+    expect(UpdateManifest.parse(manifest([valid])).releases, hasLength(1));
+  });
 
   test('rejects non-public download and release note destinations', () {
     for (final host in [

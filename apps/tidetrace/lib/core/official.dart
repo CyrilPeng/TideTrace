@@ -6,10 +6,16 @@ import 'store.dart';
 import 'values.dart';
 
 class ReadingService {
-  ReadingService(this.store, this.transport, {this.onRemindersRemoved});
+  ReadingService(
+    this.store,
+    this.transport, {
+    this.onRemindersRemoved,
+    this.onWithdrawn,
+  });
   final LocalStore store;
   final Transport transport;
   final Future<void> Function(Set<String> keys)? onRemindersRemoved;
+  final Future<void> Function(String space, List<Json> entries)? onWithdrawn;
   final Map<String, Future<Edition>> _requests = {};
   final Map<String, CancelToken> _tokens = {};
   final Map<String, Future<Story>> _details = {};
@@ -18,7 +24,11 @@ class ReadingService {
 
   Future<void> _withdraw(String space, List<Json> entries) async {
     final keys = await store.withdraw(space, entries);
-    if (keys.isNotEmpty) await onRemindersRemoved?.call(keys);
+    try {
+      if (entries.isNotEmpty) await onWithdrawn?.call(space, entries);
+    } finally {
+      if (keys.isNotEmpty) await onRemindersRemoved?.call(keys);
+    }
   }
 
   Future<Edition> refresh(String space, Uri origin) =>
@@ -89,16 +99,34 @@ class ReadingService {
       _details.remove('${story.key}@${story.revision}');
     }),
   );
-  Future<Story> _read(Story story, Uri origin) async {
+
+  Future<Story?> cachedArticle(Story story) => store.transaction(() async {
     if (await store.get('gone/${story.space}', story.id) != null) {
       throw const UserProblem('此内容已撤回');
     }
+    final row = await store.get('articles', story.key);
+    return row == null ? null : Story.restore(row);
+  });
+
+  Future<Story> _read(Story story, Uri origin) async {
+    final current = await cachedArticle(story);
+    if (current != null && (story.isDeal || current.isDeal)) {
+      story = current.revision == story.revision && !current.hasDetail
+          ? current.withDetail(story.detail)
+          : current;
+    }
     if (story.hasDetail || story.isPrivate) return story;
-    for (final bucket in ['articles', 'offline']) {
-      final row = await store.get(bucket, story.key);
-      if (row == null) continue;
-      final cached = Story.restore(row);
-      if (cached.revision == story.revision && cached.hasDetail) return cached;
+    if (current != null &&
+        current.revision == story.revision &&
+        current.hasDetail) {
+      return current;
+    }
+    final row = await store.get('offline', story.key);
+    if (row != null && story.card.flag('allow_offline', true)) {
+      final copy = Story.restore(row);
+      if (copy.revision == story.revision && copy.hasDetail) {
+        return story.withDetail(copy.detail);
+      }
     }
     final address = origin.resolve(
       '/v1/items/${identifier(story.id)}/${story.revision}.json',
@@ -118,6 +146,11 @@ class ReadingService {
     if (!await store.cacheDetail(result)) {
       throw const UserProblem('内容已变更，请重新打开');
     }
-    return result;
+    if (!result.isDeal) return result;
+    final latest = await cachedArticle(result);
+    if (latest == null || latest.revision != result.revision) {
+      throw const UserProblem('内容已变更，请重新打开');
+    }
+    return latest;
   }
 }

@@ -144,6 +144,61 @@ void main() {
       },
     );
 
+    for (final field in ['list_script', 'detail_script']) {
+      test(
+        'rejects malformed $field before replacing a working script',
+        () async {
+          final transport = SourceFixtureTransport(
+            _runtimeUpgradeFiles(id: 'synthetic-script', invalidField: field),
+          );
+          final client = SourceRepositoryClient(transport);
+          final host = SourceHost(hostVersion: '1.0.0');
+          final repository = await host.addRepository(
+            Uri.parse(SourceFixtures.repositoryUri),
+            client,
+          );
+          Future<SourceInstallPlan> prepare(String version) =>
+              host.prepareInstall(
+                repository.id,
+                'synthetic-script',
+                version,
+                client,
+              );
+
+          final first = await prepare('1.0.0');
+          host.confirmInstall(
+            first,
+            confirmed: true,
+            grantedDomains: first.addedDomains,
+          );
+          final before = host.toJson();
+          await expectLater(
+            prepare('1.1.0'),
+            throwsA(
+              isA<SourceProblem>()
+                  .having((error) => error.code, 'code', 'SCRIPT')
+                  .having((error) => error.field, 'field', field),
+            ),
+          );
+          expect(host.toJson(), before);
+          expect(
+            transport.requests.every((uri) => uri.host == 'repo.example'),
+            isTrue,
+          );
+          final restored = SourceHost(
+            hostVersion: '1.0.0',
+            state: host.toJson(),
+          );
+          final installed = restored.installed.single;
+          expect(installed.definition.version.text, '1.0.0');
+          final reader = SourceReader(transport);
+          final page = await reader.list(installed);
+          final detail = await reader.detail(installed, page.stories.first);
+          expect(detail.hasDetail, isTrue);
+        },
+      );
+    }
+
     test('does not silently upgrade declarative rules to script', () async {
       final client = SourceRepositoryClient(
         SourceFixtureTransport(_runtimeUpgradeFiles()),
@@ -311,22 +366,26 @@ Map<String, List<int>> _upgradeFiles() {
   return files;
 }
 
-Map<String, List<int>> _runtimeUpgradeFiles() {
+Map<String, List<int>> _runtimeUpgradeFiles({
+  String id = 'synthetic-json',
+  String? invalidField,
+}) {
   final files = SourceFixtures.files();
   final definition = SourceFixtures.definitionJson(
     'script',
-    id: 'synthetic-json',
+    id: id,
     version: '1.1.0',
   );
+  if (invalidField != null) definition[invalidField] = 'return ;';
   final bytes = utf8.encode(jsonEncode(definition));
-  files['https://repo.example/sources/synthetic-json-1.1.0.json'] = bytes;
+  files['https://repo.example/sources/$id-1.1.0.json'] = bytes;
   final index =
       jsonDecode(utf8.decode(files[SourceFixtures.repositoryUri]!))
           as Map<String, dynamic>;
   (index['sources']! as List).add({
-    'id': 'synthetic-json',
+    'id': id,
     'version': '1.1.0',
-    'path': 'sources/synthetic-json-1.1.0.json',
+    'path': 'sources/$id-1.1.0.json',
     'sha256': sha256.convert(bytes).toString(),
   });
   files[SourceFixtures.repositoryUri] = utf8.encode(jsonEncode(index));

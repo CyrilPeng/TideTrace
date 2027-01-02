@@ -91,6 +91,8 @@
 
 ### 隔离读取与调试
 
+脚本源在准备安装时按执行预算独立解析列表和详情脚本，不执行投稿逻辑。语法检查通过不代表接口数据一定符合预期。两条路线的详情均须包含与卡片匹配的 `id` 和 `revision`，例如 `{"id":"tide-1","revision":1,"blocks":[],"references":[]}`；将 ID 换为 `tide-2` 或省略修订应失败。分页时同时递增页码并传回上一页的非空游标，末页返回 null 或省略下一页字段。老安装升级后首次刷新会重建分页状态。
+
 `SourceReader(Transport transport, {String hostVersion = '1.0.0', int sdkVersion = 1, SourceLimits limits = const SourceLimits()})`
 
 - `Future<SourcePage> list(InstalledSource source, {int page = 1, String? cursor, SourceCancellation? cancel})`
@@ -123,6 +125,8 @@ dart run apps/tidetrace/bin/tidetrace_source.dart report .\my-source --host 1.0.
 ## 失败与验收映射
 
 - X01 恶意身份：内容中的 `space`、官方名称、相同文章 ID 不改变来源空间；跨来源键不碰撞。
+- X01 详情：JSON 与脚本路线都必须先核对响应的文章 ID、修订与所选卡片，不符时拒绝正文，保留原缓存与索引。
+- X01 正式安装：合成双路线首屏两篇，手动加载下一页后共三篇，末页不能继续。翻页失败保留已读页；再次刷新不重复入库。语法无效的脚本更新不得替换可用版本，重启后仍能读取。
 - X01 域名与限制：未授权域名在调用 `Transport` 前拒绝；响应、页项数、嵌套、脚本源码、内存和步骤超限只失败当前任务。
 - V01/X01 中止：网络等待、脚本死循环等价高步骤负载、显式取消与超时均终止当前任务；其他源可继续读取。
 - X01 更新：不支持 SDK/宿主版本、摘要不符、JSON 路线静默改脚本、新增域名未确认时保留旧版；拒绝调试预览成为正式安装。

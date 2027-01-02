@@ -35,7 +35,13 @@ bool updateArchitectureMatches(String released, String current) {
 }
 
 final class ClientVersion implements Comparable<ClientVersion> {
-  const ClientVersion._(this.major, this.minor, this.patch, this.preRelease);
+  const ClientVersion._(
+    this.major,
+    this.minor,
+    this.patch,
+    this.preRelease,
+    this._label,
+  );
 
   factory ClientVersion.parse(String value) {
     final match = RegExp(
@@ -51,6 +57,7 @@ final class ClientVersion implements Comparable<ClientVersion> {
       int.parse(match[2]!),
       int.parse(match[3]!),
       preRelease?.split('.'),
+      value,
     );
   }
 
@@ -58,10 +65,10 @@ final class ClientVersion implements Comparable<ClientVersion> {
   final int minor;
   final int patch;
   final List<String>? preRelease;
+  final String _label;
 
   @override
-  String toString() =>
-      '$major.$minor.$patch${preRelease == null ? '' : '-${preRelease!.join('.')}'}';
+  String toString() => _label;
 
   @override
   int compareTo(ClientVersion other) {
@@ -140,21 +147,38 @@ final class UpdateManifest {
       throw const FormatException('更新清单主版本不兼容');
     }
     final revision = data.positive('revision');
-    final generatedAt = data.requiredTime('generatedAt');
+    final generatedAt = _catalogTime(data, 'generatedAt');
     final items = data.objects('releases', required: true);
     if (items.length > 100) throw const FormatException('更新条目过多');
     final releases = <UpdateRelease>[];
-    final identities = <String>{};
+    final identities = <(String, String, String, String)>{};
     for (final item in items) {
       final release = _release(item);
-      final identity =
-          '${release.platform}/${release.arch}/${release.version}/${release.channel}';
+      if (release.releasedAt.isAfter(generatedAt)) {
+        throw const FormatException('更新目录生成时间早于版本发布日期');
+      }
+      final identity = (
+        release.platform,
+        release.arch,
+        release.version.toString(),
+        release.channel,
+      );
       if (!identities.add(identity)) {
         throw const FormatException('同一平台与渠道存在重复版本');
       }
       releases.add(release);
     }
     return UpdateManifest._(revision, generatedAt, releases);
+  }
+
+  static DateTime _catalogTime(Json data, String key) {
+    final value = data.str(key);
+    if (!RegExp(
+      r'^\d{4}-\d{2}-\d{2}T\d\d:\d\d:\d\d(?:\.\d{3})?Z$',
+    ).hasMatch(value)) {
+      throw FormatException('$key 需要 UTC 秒或毫秒时间');
+    }
+    return data.requiredTime(key);
   }
 
   static UpdateRelease _release(Json data) {
@@ -214,7 +238,7 @@ final class UpdateManifest {
       arch: arch,
       version: version,
       channel: channel,
-      releasedAt: data.requiredTime('releasedAt'),
+      releasedAt: _catalogTime(data, 'releasedAt'),
       commit: commit,
       url: url,
       notesUrl: notesUrl,
@@ -290,7 +314,10 @@ final class UpdateService {
         )
         .toList();
     if (candidates.isEmpty) return null;
-    candidates.sort((left, right) => right.version.compareTo(left.version));
+    candidates.sort((left, right) {
+      final order = right.version.compareTo(left.version);
+      return order != 0 ? order : right.releasedAt.compareTo(left.releasedAt);
+    });
     return candidates.first;
   }
 }

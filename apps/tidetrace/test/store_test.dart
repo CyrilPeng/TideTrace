@@ -10,6 +10,48 @@ import 'package:tidetrace/core/edition.dart';
 import 'edition_test.dart' show sample, parseSample;
 
 void main() {
+  test('a newer edition can restore a previous approved revision', () async {
+    final store = LocalStore.memory();
+    addTearDown(store.close);
+    Edition issue(int sequence, int revision) {
+      final data = sample();
+      final manifest = data.record('manifest');
+      manifest['sequence'] = sequence;
+      for (final name in ['home', 'withdrawals']) {
+        manifest[name] = '/v1/releases/$sequence/$name.json';
+        data.record(name)['sequence'] = sequence;
+      }
+      final card = data
+          .record('home')
+          .objects('items')
+          .firstWhere((item) => item['id'] == 'paper');
+      card['revision'] = revision;
+      data.record('details').record('paper')['revision'] = revision;
+      if (revision == 3) card['title'] = '新版领取专页';
+      if (sequence == 44) {
+        card.record('deal').addAll({'status': 'paused', 'claim_url': null});
+      }
+      return parseSample(data);
+    }
+
+    final newer = issue(43, 3);
+    final delayed = newer.stories.firstWhere((story) => story.id == 'paper');
+    await store.commitEdition(newer);
+    await expectLater(store.commitEdition(issue(43, 2)), throwsFormatException);
+    await store.commitEdition(issue(44, 2));
+    expect(await store.cacheDetail(delayed), isFalse);
+    final previous = issue(
+      42,
+      2,
+    ).stories.firstWhere((story) => story.id == 'paper');
+    expect(await store.cacheDetail(previous), isTrue);
+    final current = Story.restore((await store.get('articles', delayed.key))!);
+    expect(current.revision, 2);
+    expect(current.deal.data['status'], 'paused');
+    expect(await store.find('新版领取专页'), isEmpty);
+    await expectLater(store.commitEdition(newer), throwsA(isA<UserProblem>()));
+  });
+
   test('a transaction either saves everything or nothing', () async {
     final store = LocalStore.memory();
     addTearDown(store.close);

@@ -9,6 +9,30 @@ Matcher failsWith(String code) =>
     throwsA(isA<ScriptException>().having((error) => error.code, 'code', code));
 
 void main() {
+  test(
+    'validates with the runtime parser without evaluating the script',
+    () async {
+      await runtime.startValidation('return input.response.items;').result;
+      await expectLater(
+        runtime.startValidation('return ;').result,
+        failsWith('syntax'),
+      );
+      await expectLater(
+        runtime.startValidation('return true ? input : globalThis;').result,
+        failsWith('denied'),
+      );
+      const limited = ScriptRuntime(maxSteps: 1);
+      await expectLater(
+        limited.startValidation('return input;').result,
+        failsWith('stepLimit'),
+      );
+      final pending = runtime.startValidation('return input;');
+      final cancelled = expectLater(pending.result, failsWith('cancelled'));
+      pending.cancel();
+      await cancelled;
+    },
+  );
+
   test('normalizes a page and filters empty titles', () async {
     const script = '''
       return input.items.map(item => ({

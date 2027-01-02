@@ -100,12 +100,13 @@ class QuietHours {
   }
 
   DateTime? deadlineFor(Story story, DateTime now) {
-    final ends = story.deal.ends;
-    if (ends == null) return null;
+    final deal = story.deal;
+    final ends = deal.ends;
+    if (ends == null || deal.destination(now) == null) return null;
     final proposed = ends.subtract(deadlineLead);
     if (!proposed.isAfter(now)) return null;
     final allowed = allowAt(proposed);
-    return allowed.isBefore(ends) ? allowed : null;
+    return deal.destination(allowed) != null ? allowed : null;
   }
 }
 
@@ -196,16 +197,21 @@ class ReminderController {
       await cancelDeadline(story.key);
       return;
     }
-    final date = quiet.deadlineFor(story, now());
+    final cached = await store.get('articles', story.key);
+    final current = cached == null ? story : Story.restore(cached);
+    final date = quiet.deadlineFor(current, now());
     if (date == null) {
       await cancelDeadline(story.key);
       return;
     }
     try {
-      await backend.scheduleDeadline(story, date);
+      await backend.scheduleDeadline(current, date);
     } catch (_) {}
+    final latest = await store.get('articles', story.key);
     if (await store.get('reminders', story.key) == null ||
-        await store.get('claims', story.key) != null) {
+        await store.get('claims', story.key) != null ||
+        (latest != null &&
+            quiet.deadlineFor(Story.restore(latest), now()) == null)) {
       await cancelDeadline(story.key);
     }
   }

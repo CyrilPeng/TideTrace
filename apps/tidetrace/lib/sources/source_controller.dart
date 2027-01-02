@@ -12,7 +12,7 @@ final sourceProvider = ChangeNotifierProvider<SourceController>((ref) {
 });
 
 class SourceController extends ChangeNotifier {
-  SourceController._(this.store, this.transport, this.host)
+  SourceController._(this.store, this.transport, this.host, this._pages)
     : client = SourceRepositoryClient(transport),
       reader = SourceReader(transport);
 
@@ -21,6 +21,8 @@ class SourceController extends ChangeNotifier {
   final SourceHost host;
   final SourceRepositoryClient client;
   final SourceReader reader;
+  final Map<String, Json> _pages;
+  final _loading = <String>{};
 
   static Future<SourceController> load(
     LocalStore store,
@@ -31,6 +33,7 @@ class SourceController extends ChangeNotifier {
       store,
       transport,
       SourceHost(hostVersion: '1.0.0', state: state),
+      await store.list('sourcePages'),
     );
   }
 
@@ -83,18 +86,94 @@ class SourceController extends ChangeNotifier {
     await _save();
   }
 
-  Future<SourcePage> refresh(InstalledSource source, {String? cursor}) async {
-    final page = await reader.list(source, cursor: cursor);
-    await store.apply([
-      for (final item in page.stories)
-        Mutation('articles', item.key, item.toJson()),
-      Mutation('sourcePages', source.space, {
+  bool loading(InstalledSource source) => _loading.contains(source.space);
+
+  ({int page, String cursor})? _nextPage(InstalledSource source) {
+    final saved = _pages[source.space];
+    if (saved == null ||
+        saved['digest'] != source.definition.digest ||
+        !source.enabled ||
+        !source.definition.manifest.capabilities.contains('pagination')) {
+      return null;
+    }
+    final nextPage = saved.integer('page') + 1;
+    final cursor = saved.str('next');
+    if (nextPage <= 1 || !SourcePage.validCursor(cursor)) {
+      return null;
+    }
+    return (page: nextPage, cursor: cursor);
+  }
+
+  bool canLoadNextPage(InstalledSource source) => _nextPage(source) != null;
+
+  Future<SourcePage> refresh(InstalledSource source, {String? cursor}) =>
+      cursor == null
+      ? _loadPage(source, 1, null)
+      : loadNextPage(source, cursor: cursor);
+
+  Future<SourcePage> loadNextPage(
+    InstalledSource source, {
+    String? cursor,
+  }) async {
+    final next = _nextPage(source);
+    if (next == null || (cursor != null && cursor != next.cursor)) {
+      throw const SourceProblem('STALE', 'cursor', '没有可用的下一页，请重新刷新来源');
+    }
+    return _loadPage(source, next.page, next.cursor);
+  }
+
+  void _requireCurrent(InstalledSource source) {
+    if (!host.installed.contains(source)) {
+      throw const SourceProblem('STALE', 'source', '来源已变更，请重新刷新');
+    }
+  }
+
+  Future<SourcePage> _loadPage(
+    InstalledSource source,
+    int number,
+    String? cursor,
+  ) async {
+    _requireCurrent(source);
+    final space = source.space;
+    if (!_loading.add(space)) {
+      throw const SourceProblem('BUSY', 'page', '来源正在读取中');
+    }
+    notifyListeners();
+    try {
+      final page = await reader.list(source, page: number, cursor: cursor);
+      _requireCurrent(source);
+      final progress = <String, dynamic>{
+        'digest': source.definition.digest,
+        'page': number,
         'next': page.nextCursor,
         'at': stamp(DateTime.now()),
-      }),
-    ]);
-    notifyListeners();
-    return page;
+      };
+      await store.transaction(() async {
+        final updates = <Mutation>[];
+        for (final item in page.stories) {
+          var story = item.toStory();
+          final saved = await store.get('articles', story.key);
+          if (saved != null) {
+            final previous = Story.restore(saved);
+            if (story.revision < previous.revision) {
+              throw const SourceProblem('STALE', 'revision', '文章修订回退，已保留原内容');
+            }
+            if (story.revision == previous.revision && previous.hasDetail) {
+              story = story.withDetail(previous.detail);
+            }
+          }
+          updates.add(Mutation('articles', story.key, story.toJson()));
+        }
+        updates.add(Mutation('sourcePages', space, progress));
+        _requireCurrent(source);
+        await store.apply(updates);
+      });
+      _pages[space] = progress;
+      return page;
+    } finally {
+      _loading.remove(space);
+      notifyListeners();
+    }
   }
 
   Future<List<Story>> stories(InstalledSource source) async {
@@ -116,7 +195,10 @@ class SourceController extends ChangeNotifier {
       SourceStory.fromCard(story.space, story.card, story.detail),
     );
     final converted = result.toStory();
-    await store.cacheDetail(converted);
+    _requireCurrent(source);
+    if (!await store.cacheDetail(converted)) {
+      throw const SourceProblem('STALE', 'detail', '文章已变更，请重新打开');
+    }
     return converted;
   }
 

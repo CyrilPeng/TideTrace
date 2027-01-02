@@ -36,6 +36,7 @@ final class MarketReview {
       address != null &&
           address.scheme == 'https' &&
           address.userInfo.isEmpty &&
+          !evidence.toLowerCase().startsWith('https://@') &&
           !address.hasQuery &&
           !address.hasFragment,
       'EVIDENCE',

@@ -67,13 +67,10 @@ class _TideAppState extends State<TideApp> with WidgetsBindingObserver {
         if (mounted) _openTarget(pending);
       });
     }
-    _subscription = _links.uriLinkStream.listen(_openLink);
-    _links
-        .getInitialLink()
-        .then((link) {
-          if (link != null) _openLink(link);
-        })
-        .catchError((_) {});
+    _subscription = _links.uriLinkStream.listen(
+      _openLink,
+      onError: (Object _) {},
+    );
     _refresh();
   }
 

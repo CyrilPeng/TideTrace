@@ -21,6 +21,21 @@ const _officialSpaces = {officialSpace, sampleSpace};
 const _readerThemes = {'ocean', 'orchard', 'quiet', 'journal', 'desk'};
 const _readerFields = {'theme', 'style', 'mode', 'brightness', 'compact'};
 
+String _encodeDocument(String name, List<Json> rows, {int? revision}) {
+  if (rows.length > _operationLimit) {
+    throw UserProblem('$name超出数量限制');
+  }
+  final text = jsonEncode({
+    'version': 1,
+    'revision': ?revision,
+    if (revision != null) 'operations': rows else 'entries': rows,
+  });
+  if (text.length > _sizeLimit || utf8.encode(text).length > _sizeLimit) {
+    throw UserProblem('$name超出大小限制');
+  }
+  return text;
+}
+
 class SyncItem {
   const SyncItem({
     required this.bucket,
@@ -190,25 +205,19 @@ class _RemoteDocument {
       operations.values.toList()
         ..sort((left, right) => left.op.compareTo(right.op));
 
-  String encode() {
-    final text = jsonEncode({
-      'version': 1,
-      'revision': revision,
-      'operations': [for (final op in _sortedOperations) op.toJson()],
-    });
-    if (text.length > _sizeLimit || utf8.encode(text).length > _sizeLimit) {
-      throw const UserProblem('同步文件超出大小限制');
-    }
-    return text;
-  }
+  String encode() => _encodeDocument('同步文件', [
+    for (final operation in _sortedOperations) operation.toJson(),
+  ], revision: revision);
 }
 
 class _Session {
-  _Session(this.directory, this.file, this.headers) : cancel = CancelToken();
+  _Session(this.directory, this.file, this.headers, this.scope)
+    : cancel = CancelToken();
 
   final Uri directory;
   final Uri file;
   final Map<String, String> headers;
+  final String scope;
   final CancelToken cancel;
   bool confirmed = false;
   bool knownPresent = false;
@@ -248,6 +257,7 @@ class _Outcome {
 
 class _LocalSnapshot {
   const _LocalSnapshot(
+    this.scope,
     this.raw,
     this.current,
     this.pending,
@@ -259,6 +269,7 @@ class _LocalSnapshot {
     this.fingerprint,
   );
 
+  final String scope;
   final Map<String, Map<String, Json>> raw;
   final Map<String, Json?> current;
   final Map<String, _Operation> pending;
@@ -268,6 +279,12 @@ class _LocalSnapshot {
   final Set<String> excluded;
   final int skipped;
   final String fingerprint;
+
+  Map<String, _Operation> merge(_RemoteDocument remote) => {
+    ...remote.operations,
+    ...pending,
+    for (final draft in drafts) draft.op: draft,
+  };
 }
 
 class _BackupEntry {
@@ -288,6 +305,11 @@ class SyncEngine {
   _Session? _session;
   int _generation = 0;
 
+  Future<String> _activeScope() async {
+    final active = await _store.get('sync/state', 'active');
+    return active?.require('scope') ?? 'sync';
+  }
+
   Future<void> track(Iterable<Mutation> updates) async {
     if (Zone.current[_replayZone] == true) return;
     final changes = updates.toList();
@@ -298,8 +320,10 @@ class SyncEngine {
       }
     }
     if (latest.isEmpty) return;
-    final pending = await _pendingOperations();
-    final states = await _itemStates();
+    final scope = await _activeScope();
+    final pending = await _pendingOperations(scope);
+    final pendingOutcomes = _outcomes(pending.values);
+    final states = await _itemStates(scope);
     final operations = <_Operation>[];
     for (final change in latest.values) {
       final key = _key(change.bucket, change.id);
@@ -310,7 +334,7 @@ class SyncEngine {
         projected = _projection(change.bucket, change.id, change.value);
         if (projected == null) continue;
       }
-      final localPending = _outcomes(pending.values)[key];
+      final localPending = pendingOutcomes[key];
       final prior = states[key];
       final parents = localPending == null || localPending.conflict
           ? prior?.heads ?? const <String>[]
@@ -333,7 +357,7 @@ class SyncEngine {
     if (operations.isEmpty) return;
     await _store.apply([
       for (final operation in operations)
-        Mutation('sync/pending', operation.op, operation.toJson()),
+        Mutation('$scope/pending', operation.op, operation.toJson()),
     ]);
   }
 
@@ -352,20 +376,24 @@ class SyncEngine {
       headers['Authorization'] =
           'Basic ${base64Encode(utf8.encode('$username:$password'))}';
     }
+    final file = _syncFileUri(normalized);
+    final identity = stableId(jsonEncode([file.toString(), username ?? '']));
     final session = _Session(
       normalized,
-      _syncFileUri(normalized),
+      file,
       Map.unmodifiable(headers),
+      'sync/$identity',
     );
-    final saved = await _store.get('sync/state', 'session');
-    if (saved?.str('directory') == normalized.toString()) {
-      session
-        ..knownPresent = saved!.flag('present')
-        ..knownRevision = saved.integer('revision')
-        ..knownOperations = saved.strings('operations').toSet();
-    }
     _session = session;
     try {
+      final saved = await _store.get('${session.scope}/state', 'session');
+      _ensureActive(session);
+      if (saved != null) {
+        session
+          ..knownPresent = saved.flag('present')
+          ..knownRevision = saved.integer('revision')
+          ..knownOperations = saved.strings('operations').toSet();
+      }
       return await _preview(session);
     } catch (_) {
       if (identical(_session, session)) {
@@ -383,12 +411,8 @@ class SyncEngine {
 
   Future<SyncPreview> _preview(_Session session) async {
     final remote = await _fetch(session);
-    final local = await _localSnapshot(remote.operations);
-    final merged = <String, _Operation>{
-      ...remote.operations,
-      ...local.pending,
-      for (final draft in local.drafts) draft.op: draft,
-    };
+    final local = await _localSnapshot(session, remote);
+    final merged = local.merge(remote);
     final remoteOutcomes = _outcomes(remote.operations.values);
     final outcomes = _outcomes(merged.values);
     final localOnly = <SyncItem>[];
@@ -410,10 +434,7 @@ class SyncEngine {
       final remoteValue = remoteOutcome == null || remoteOutcome.conflict
           ? null
           : remoteOutcome.value;
-      final localContribution =
-          local.current.containsKey(key) ||
-          local.pending.values.any((op) => _key(op.bucket, op.id) == key) ||
-          local.drafts.any((op) => _key(op.bucket, op.id) == key);
+      final localContribution = local.current.containsKey(key);
       if (!_equality.equals(remoteValue, outcome.value)) {
         if (localContribution) {
           localOnly.add(_publicItem(outcome.bucket, outcome.id, outcome.value));
@@ -447,59 +468,32 @@ class SyncEngine {
         preview._generation != _generation) {
       throw const UserProblem('同步预览已失效，请重新预览');
     }
-    final currentRemote = await _fetch(session);
-    final local = await _localSnapshot(currentRemote.operations);
-    if (preview._remoteFingerprint != currentRemote.fingerprint ||
-        preview._localFingerprint != local.fingerprint) {
-      throw const UserProblem('同步预览已变化，请重新预览');
-    }
-    session.confirmed = true;
-    return _runSync(session, initial: currentRemote);
+    return _runSync(session, preview: preview);
   }
 
   Future<SyncReport> sync() async {
     final session = _requireSession();
-    if (!session.confirmed) {
+    if (!session.confirmed || await _activeScope() != session.scope) {
       throw const UserProblem('请先连接并确认同步目录');
     }
     return _runSync(session);
   }
 
-  Future<SyncReport> _runSync(
-    _Session session, {
-    _RemoteDocument? initial,
-  }) async {
+  Future<SyncReport> _runSync(_Session session, {SyncPreview? preview}) async {
     try {
-      var remote = initial;
       for (var attempt = 0; attempt < 4; attempt++) {
-        remote ??= await _fetch(session);
+        final current = await _fetch(session);
+        final merge = await _applyMerge(
+          session,
+          current,
+          attempt == 0 ? preview : null,
+        );
         _ensureActive(session);
-        final current = remote;
-        final local = await _localSnapshot(current.operations);
-        final localOperations = <String, _Operation>{
-          ...local.pending,
-          for (final draft in local.drafts) draft.op: draft,
-        };
-        final merged = <String, _Operation>{
-          ...current.operations,
-          ...localOperations,
-        };
-        await _applyMerge(session, local, _outcomes(merged.values));
-        final missing = <String, _Operation>{
-          for (final entry in localOperations.entries)
-            if (!current.operations.containsKey(entry.key))
-              entry.key: entry.value,
-        };
-        if (missing.isEmpty) {
-          await _acknowledge(session, current, local.skipped);
+        session.confirmed = true;
+        if (merge.body == null) {
+          await _acknowledge(session, current);
           return status();
         }
-        final next = _RemoteDocument(
-          present: true,
-          revision: current.revision + 1,
-          etag: '',
-          operations: merged,
-        );
         final response = await _transport.fetch(
           session.file,
           method: 'PUT',
@@ -511,13 +505,12 @@ class SyncEngine {
               'If-None-Match': '*',
             'Content-Type': 'application/json; charset=utf-8',
           },
-          body: next.encode(),
+          body: merge.body,
           limit: _sizeLimit,
           cancel: session.cancel,
         );
         _ensureActive(session);
         if (response.status == 412) {
-          remote = null;
           if (attempt < 3) continue;
           throw const UserProblem('远端版本持续变化，请重试');
         }
@@ -526,10 +519,10 @@ class SyncEngine {
           throw const UserProblem('远端写入状态无效，请重试');
         }
         final verified = await _fetch(session);
-        if (missing.keys.any((op) => !verified.operations.containsKey(op))) {
+        if (merge.missing.any((op) => !verified.operations.containsKey(op))) {
           throw const UserProblem('远端保存尚未确认，请重试');
         }
-        await _acknowledge(session, verified, local.skipped);
+        await _acknowledge(session, verified);
         return status();
       }
       throw const UserProblem('远端版本持续变化，请重试');
@@ -545,9 +538,10 @@ class SyncEngine {
   }
 
   Future<SyncReport> status() async {
-    final pending = await _store.list('sync/pending');
-    final conflicts = await _store.list('sync/conflicts');
-    final saved = await _store.get('sync/state', 'session');
+    final scope = await _activeScope();
+    final pending = await _store.list('$scope/pending');
+    final conflicts = await _store.list('$scope/conflicts');
+    final saved = await _store.get('$scope/state', 'session');
     var skipped = saved?.integer('remoteSkipped') ?? 0;
     for (final bucket in _syncBuckets) {
       for (final entry in (await _store.list(bucket)).entries) {
@@ -571,8 +565,13 @@ class SyncEngine {
   }
 
   Future<void> resolve(SyncConflict conflict, String op) async {
+    final scope = await _activeScope();
+    final session = _session;
+    if (session != null && (!session.confirmed || session.scope != scope)) {
+      throw const UserProblem('请先确认同步目录');
+    }
     final key = _key(conflict.bucket, conflict.id);
-    final current = await _store.get('sync/conflicts', stableId(key));
+    final current = await _store.get('$scope/conflicts', stableId(key));
     if (current == null ||
         current.str('fingerprint') != conflict._fingerprint) {
       throw const UserProblem('冲突已变化，请重新选择');
@@ -595,10 +594,10 @@ class SyncEngine {
       await _store.transaction(() async {
         final raw = await _store.get(conflict.bucket, conflict.id);
         final changes = <Mutation>[
-          Mutation('sync/pending', operation.op, operation.toJson()),
-          Mutation.remove('sync/conflicts', stableId(key)),
+          Mutation('$scope/pending', operation.op, operation.toJson()),
+          Mutation.remove('$scope/conflicts', stableId(key)),
           Mutation(
-            'sync/items',
+            '$scope/items',
             stableId(key),
             _ItemState(
               conflict.bucket,
@@ -665,10 +664,9 @@ class SyncEngine {
           _key(left.bucket, left.id).compareTo(_key(right.bucket, right.id)),
     );
     return BackupFile(
-      text: jsonEncode({
-        'version': 1,
-        'entries': [for (final entry in entries) entry.toJson()],
-      }),
+      text: _encodeDocument('备份文件', [
+        for (final entry in entries) entry.toJson(),
+      ]),
       count: entries.length,
       skipped: skipped,
     );
@@ -872,16 +870,7 @@ class SyncEngine {
           throw const FormatException('同步操作标识重复');
         }
       }
-      for (final operation in operations.values) {
-        for (final parent in operation.parents) {
-          final prior = operations[parent];
-          if (prior == null ||
-              _key(prior.bucket, prior.id) !=
-                  _key(operation.bucket, operation.id)) {
-            throw const FormatException('同步操作依据缺失或归属不一致');
-          }
-        }
-      }
+      _validateParents(operations);
       _outcomes(operations.values);
       if (session.knownOperations.any((op) => !operations.containsKey(op)) ||
           revision < session.knownRevision) {
@@ -900,17 +889,101 @@ class SyncEngine {
     }
   }
 
-  Future<void> _applyMerge(
+  static void _validateParents(Map<String, _Operation> operations) {
+    for (final operation in operations.values) {
+      for (final parent in operation.parents) {
+        final prior = operations[parent];
+        if (prior == null ||
+            prior.bucket != operation.bucket ||
+            prior.id != operation.id) {
+          throw const FormatException('同步操作依据缺失或归属不一致');
+        }
+      }
+    }
+  }
+
+  Future<String> _snapshotScope(
     _Session session,
-    _LocalSnapshot local,
-    Map<String, _Outcome> outcomes,
+    _RemoteDocument remote,
+  ) async {
+    final scope = session.scope;
+    if (session.confirmed || session.knownPresent) return scope;
+    final legacy = await _store.get('sync/state', 'session');
+    if (legacy == null) {
+      if (await _activeScope() == 'sync' &&
+          (await _store.ids('sync/items')).isEmpty) {
+        return 'sync';
+      }
+      return scope;
+    }
+    final previous = Uri.tryParse(legacy.str('directory'));
+    final known = legacy.strings('operations');
+    if (previous == null ||
+        _syncFileUri(previous) != session.file ||
+        !known.any(remote.operations.containsKey) ||
+        await _store.get('$scope/state', 'session') != null ||
+        (await _store.ids('$scope/items')).isNotEmpty) {
+      return scope;
+    }
+    if (!known.every(remote.operations.containsKey) ||
+        remote.revision < legacy.integer('revision')) {
+      throw const UserProblem('远端内容或版本回退，请检查后重试');
+    }
+    return 'sync';
+  }
+
+  Future<void> _adoptLegacy(String scope) async {
+    final changes = <Mutation>[];
+    for (final bucket in ['pending', 'items', 'conflicts', 'state']) {
+      final rows = await _store.list('sync/$bucket');
+      for (final row in rows.entries) {
+        if (bucket == 'state' && row.key != 'session') continue;
+        changes.add(Mutation('$scope/$bucket', row.key, row.value));
+        changes.add(Mutation.remove('sync/$bucket', row.key));
+      }
+    }
+    if (changes.isNotEmpty) await _store.apply(changes);
+  }
+
+  Future<({String? body, Set<String> missing})> _applyMerge(
+    _Session session,
+    _RemoteDocument remote,
+    SyncPreview? preview,
   ) async {
     _ensureActive(session);
-    await runZoned(() async {
-      await _store.transaction(() async {
+    return runZoned(() {
+      return _store.transaction(() async {
+        final scope = session.scope;
+        final active = await _activeScope();
+        if (preview == null && (!session.confirmed || active != scope)) {
+          throw const UserProblem('请先连接并确认同步目录');
+        }
+        final local = await _localSnapshot(session, remote);
+        if (preview != null &&
+            (preview._generation != _generation ||
+                preview._remoteFingerprint != remote.fingerprint ||
+                preview._localFingerprint != local.fingerprint)) {
+          throw const UserProblem('同步预览已变化，请重新预览');
+        }
+        final merged = local.merge(remote);
+        final missing = merged.keys.toSet()..removeAll(remote.operations.keys);
+        String? body;
+        if (missing.isNotEmpty) {
+          _validateParents(merged);
+          body = _RemoteDocument(
+            present: true,
+            revision: remote.revision + 1,
+            etag: '',
+            operations: merged,
+          ).encode();
+        }
+        final outcomes = _outcomes(merged.values);
+        if (local.scope != scope) await _adoptLegacy(scope);
         final changes = <Mutation>[
+          if (active != scope)
+            Mutation('sync/state', 'active', {'scope': scope}),
           for (final draft in local.drafts)
-            Mutation('sync/pending', draft.op, draft.toJson()),
+            Mutation('$scope/pending', draft.op, draft.toJson()),
         ];
         for (final entry in outcomes.entries) {
           final key = entry.key;
@@ -934,10 +1007,12 @@ class SyncEngine {
                     .value;
             final conflict = _conflictData(outcome);
             if (!_equality.equals(oldConflict, conflict)) {
-              changes.add(Mutation('sync/conflicts', stableId(key), conflict));
+              changes.add(
+                Mutation('$scope/conflicts', stableId(key), conflict),
+              );
             }
           } else if (oldConflict != null) {
-            changes.add(Mutation.remove('sync/conflicts', stableId(key)));
+            changes.add(Mutation.remove('$scope/conflicts', stableId(key)));
           }
           final previous = local.states[key];
           if (previous == null ||
@@ -945,7 +1020,7 @@ class SyncEngine {
               !_equality.equals(previous.value, selected)) {
             changes.add(
               Mutation(
-                'sync/items',
+                '$scope/items',
                 stableId(key),
                 _ItemState(
                   outcome.bucket,
@@ -979,27 +1054,26 @@ class SyncEngine {
           }
         }
         if (changes.isNotEmpty) await _store.apply(changes);
+        _ensureActive(session);
+        return (body: body, missing: missing);
       });
     }, zoneValues: {_replayZone: true});
   }
 
-  Future<void> _acknowledge(
-    _Session session,
-    _RemoteDocument remote,
-    int localSkipped,
-  ) async {
+  Future<void> _acknowledge(_Session session, _RemoteDocument remote) async {
     _ensureActive(session);
     session
       ..knownPresent = remote.present
       ..knownRevision = remote.revision
       ..knownOperations = remote.operations.keys.toSet();
-    final pending = await _pendingOperations();
+    final scope = session.scope;
+    final pending = await _pendingOperations(scope);
     final now = DateTime.now().toUtc();
     final changes = <Mutation>[
       for (final operation in pending.values)
         if (remote.operations.containsKey(operation.op))
-          Mutation.remove('sync/pending', operation.op),
-      Mutation('sync/state', 'session', {
+          Mutation.remove('$scope/pending', operation.op),
+      Mutation('$scope/state', 'session', {
         'directory': session.directory.toString(),
         'present': remote.present,
         'revision': remote.revision,
@@ -1012,16 +1086,19 @@ class SyncEngine {
   }
 
   Future<_LocalSnapshot> _localSnapshot(
-    Map<String, _Operation> remoteOperations,
+    _Session session,
+    _RemoteDocument remote,
   ) async {
+    final scope = await _snapshotScope(session, remote);
+    final remoteOperations = remote.operations;
     final raw = <String, Map<String, Json>>{
       'feeds': await _store.list('feeds'),
       'saved': await _store.list('saved'),
     };
-    final pending = await _pendingOperations();
-    final states = await _itemStates();
+    final pending = await _pendingOperations(scope);
+    final states = await _itemStates(scope);
     final conflicts = <String, Json>{
-      for (final entry in (await _store.list('sync/conflicts')).entries)
+      for (final entry in (await _store.list('$scope/conflicts')).entries)
         _key(entry.value.require('bucket'), entry.value.require('id')):
             entry.value,
     };
@@ -1109,6 +1186,7 @@ class SyncEngine {
     }
     final fingerprint = stableId(
       jsonEncode({
+        'scope': scope,
         'raw': {
           for (final bucket in _syncBuckets.toList()..sort())
             bucket: {
@@ -1125,6 +1203,7 @@ class SyncEngine {
       }),
     );
     return _LocalSnapshot(
+      scope,
       raw,
       current,
       pending,
@@ -1137,16 +1216,16 @@ class SyncEngine {
     );
   }
 
-  Future<Map<String, _Operation>> _pendingOperations() async {
-    final rows = await _store.list('sync/pending');
+  Future<Map<String, _Operation>> _pendingOperations(String scope) async {
+    final rows = await _store.list('$scope/pending');
     return {
       for (final row in rows.entries)
         row.key: _readOperation(row.value, internal: true),
     };
   }
 
-  Future<Map<String, _ItemState>> _itemStates() async {
-    final rows = await _store.list('sync/items');
+  Future<Map<String, _ItemState>> _itemStates(String scope) async {
+    final rows = await _store.list('$scope/items');
     return {
       for (final row in rows.entries)
         _key(row.value.require('bucket'), row.value.require('id')): _ItemState(
@@ -1553,9 +1632,12 @@ Json? _bookmarkProjection(String id, Json data, bool strict) {
       'byline',
       'author_id',
     ]) {
-      if (card.containsKey(field)) {
-        clean[field] = card.require(field, limit: 512);
+      if (!card.containsKey(field)) continue;
+      final value = card[field];
+      if (field == 'byline' && value is String && value.trim().isEmpty) {
+        continue;
       }
+      clean[field] = card.require(field, limit: 512);
     }
     for (final field in ['published_at', 'updated_at']) {
       if (card.containsKey(field)) {

@@ -372,6 +372,11 @@ final class PluginHost {
     return item.project;
   }
 
+  bool canShare(String key) {
+    final item = _installed[key];
+    return item != null && item.enabled && item.manifest.kind == 'share';
+  }
+
   String share(
     String key, {
     required String title,
@@ -415,69 +420,83 @@ final class PluginHost {
     if (items is! List) {
       throw const PluginProblem('STATE', 'installed', '安装记录须为列表');
     }
+    final seen = <String>{};
     for (final raw in items) {
-      final record = _fields(
-        raw,
-        'installed',
-        {'key', 'version', 'digest', 'source', 'grants'},
-        {'previous'},
-      );
-      final key = record.str('key');
-      final separator = key.indexOf(':');
-      _check(separator > 0, 'STATE', 'key', '安装身份缺少频道');
-      final channel = key.substring(0, separator);
-      _check(
-        channel == 'local' || channel == 'test' || channel == 'production',
-        'STATE',
-        'key',
-        '未知安装频道',
-      );
-      final local = channel == 'local';
-      final bytes = _savedBytes(record['source'], _artifactLimit);
-      final PluginProject project;
-      if (local) {
-        project = PluginProject.parse(bytes);
+      final InstalledPlugin item;
+      try {
+        item = _restoreItem(raw);
+      } on PluginProblem {
+        continue;
+      }
+      if (seen.add(item.key)) {
+        _installed[item.key] = item;
       } else {
-        final entry = _indexes[channel]
-            ?.records['${key.substring(separator + 1)}@${record.str('version')}'];
-        if (entry == null) {
-          throw const PluginProblem('STATE', 'index', '缺少对应的市场记录');
-        }
-        project = entry._verify(bytes, restoring: true);
+        _installed.remove(item.key);
       }
-      _check(
-        key == _installKey(project.manifest, channel) &&
-            !_installed.containsKey(key) &&
-            project.digest == record['digest'] &&
-            project.manifest.version == record['version'],
-        'STATE',
-        'installed',
-        '安装身份、版本或摘要与制品不符',
-      );
-      PluginProject? previous;
-      if (record.containsKey('previous')) {
-        previous = PluginProject.parse(
-          _savedBytes(record['previous'], _artifactLimit),
-        );
-        _check(
-          local && previous.manifest.id == project.manifest.id,
-          'STATE',
-          'previous',
-          '本地历史身份不符',
-        );
-      }
-      final enabled = _equality.equals(
-        record['grants'],
-        project.manifest.permissions,
-      );
-      _installed[key] = InstalledPlugin._(
-        project,
-        channel,
-        enabled ? null : '已停用',
-        previous,
-      );
     }
     _recheck();
+  }
+
+  InstalledPlugin _restoreItem(Object? raw) {
+    final record = _fields(
+      raw,
+      'installed',
+      {'key', 'version', 'digest', 'source', 'grants'},
+      {'previous'},
+    );
+    final key = record.str('key');
+    final separator = key.indexOf(':');
+    _check(separator > 0, 'STATE', 'key', '安装身份缺少频道');
+    final channel = key.substring(0, separator);
+    _check(
+      channel == 'local' || channel == 'test' || channel == 'production',
+      'STATE',
+      'key',
+      '未知安装频道',
+    );
+    final local = channel == 'local';
+    final bytes = _savedBytes(record['source'], _artifactLimit);
+    final PluginProject project;
+    if (local) {
+      project = PluginProject.parse(bytes);
+    } else {
+      final entry = _indexes[channel]
+          ?.records['${key.substring(separator + 1)}@${record.str('version')}'];
+      if (entry == null) {
+        throw const PluginProblem('STATE', 'index', '缺少对应的市场记录');
+      }
+      project = entry._verify(bytes, restoring: true);
+    }
+    _check(
+      key == _installKey(project.manifest, channel) &&
+          project.digest == record['digest'] &&
+          project.manifest.version == record['version'],
+      'STATE',
+      'installed',
+      '安装身份、版本或摘要与制品不符',
+    );
+    PluginProject? previous;
+    if (record.containsKey('previous')) {
+      previous = PluginProject.parse(
+        _savedBytes(record['previous'], _artifactLimit),
+      );
+      _check(
+        local && previous.manifest.id == project.manifest.id,
+        'STATE',
+        'previous',
+        '本地历史身份不符',
+      );
+    }
+    final enabled = _equality.equals(
+      record['grants'],
+      project.manifest.permissions,
+    );
+    return InstalledPlugin._(
+      project,
+      channel,
+      enabled ? null : '已停用',
+      previous,
+    );
   }
 }
 

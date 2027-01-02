@@ -14,25 +14,67 @@ import '../design/widgets.dart';
 import '../extensions/extension_controller.dart';
 import 'tiles.dart';
 
-class ReaderScreen extends ConsumerStatefulWidget {
+class ReaderScreen extends ConsumerWidget {
   const ReaderScreen({
     super.key,
     required this.story,
     this.inline = false,
+    this.offline = false,
     this.close,
   });
   final Story story;
   final bool inline;
+  final bool offline;
   final VoidCallback? close;
 
   @override
-  ConsumerState<ReaderScreen> createState() => _ReaderScreenState();
+  Widget build(BuildContext context, WidgetRef ref) {
+    final model = ref.watch(readerProvider);
+    if (model.gone(story.key)) {
+      return Screen(
+        title: '内容已撤回',
+        child: Blank(
+          '这篇内容已由来源撤回',
+          model.record('gone/${story.space}', story.id)?.str('reason') ??
+              '旧正文和分享入口已停用。',
+          icon: Icons.unpublished_outlined,
+          action: inline
+              ? FilledButton(onPressed: close, child: const Text('返回列表'))
+              : null,
+        ),
+      );
+    }
+    final current = model.published(story) ?? story;
+    return _ReadingSession(
+      key: ValueKey((current.key, current.revision, offline)),
+      story: current,
+      inline: inline,
+      offline: offline,
+      close: close,
+    );
+  }
 }
 
-class _ReaderScreenState extends ConsumerState<ReaderScreen> {
-  late Story _story = widget.story;
-  late Future<Story> _loading;
-  late ScrollController _scroll;
+class _ReadingSession extends ConsumerStatefulWidget {
+  const _ReadingSession({
+    super.key,
+    required this.story,
+    required this.inline,
+    required this.offline,
+    required this.close,
+  });
+  final Story story;
+  final bool inline;
+  final bool offline;
+  final VoidCallback? close;
+
+  @override
+  ConsumerState<_ReadingSession> createState() => _ReadingSessionState();
+}
+
+class _ReadingSessionState extends ConsumerState<_ReadingSession> {
+  late Future<ReadingContent> _loading;
+  late final ScrollController _scroll;
   Timer? _savePosition;
   bool _viewed = false;
   int _previousRevision = 0;
@@ -51,37 +93,33 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
   }
 
   @override
-  void didUpdateWidget(ReaderScreen oldWidget) {
+  void didUpdateWidget(_ReadingSession oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.story.key != widget.story.key) {
-      _savePosition?.cancel();
-      _scroll.dispose();
-      final model = ref.read(readerProvider);
-      _story = widget.story;
-      _previousRevision =
-          model.record('seen', widget.story.key)?.integer('revision') ?? 0;
-      _scroll = ScrollController(
-        initialScrollOffset:
-            model.record('progress', widget.story.key)?.decimal('offset') ?? 0,
-      )..addListener(_positionChanged);
-      _viewed = false;
+    if (!sameReadingCard(oldWidget.story, widget.story)) {
       _loading = _load();
     }
   }
 
-  Future<Story> _load() async {
-    final result = await ref.read(readerProvider).detail(widget.story);
-    if (mounted) setState(() => _story = result);
-    return result;
+  Future<ReadingContent> _load() async {
+    final model = ref.read(readerProvider);
+    if (widget.offline) {
+      final offline = await model.offlineReading(widget.story.key);
+      if (offline == null) {
+        throw const UserProblem('离线副本已移除或来源已停止授权');
+      }
+      return offline;
+    }
+    final story = await model.detail(widget.story);
+    return (story: story, current: story);
   }
 
   void _positionChanged() {
     _savePosition?.cancel();
     _savePosition = Timer(const Duration(milliseconds: 500), () {
-      if (!mounted || !_scroll.hasClients) return;
+      if (!mounted || !_scroll.hasClients || !_viewed) return;
       ref.read(readerProvider).put('progress', widget.story.key, {
         'offset': _scroll.offset,
-        'revision': _story.revision,
+        'revision': widget.story.revision,
         'at': stamp(DateTime.now()),
       });
     });
@@ -94,8 +132,8 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
     super.dispose();
   }
 
-  Future<void> _share() async {
-    if (_story.isPrivate &&
+  Future<void> _share(Story story) async {
+    if (story.isPrivate &&
         !await confirm(
           context,
           title: '分享私人订阅链接？',
@@ -106,39 +144,32 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
     }
     if (!mounted) return;
     await perform(context, () async {
+      if (story.isDeal) {
+        await ref.read(readerProvider).verifyDeal(story);
+        if (!mounted) return;
+      }
       final extensions = ref.read(extensionProvider);
       final plugin = extensions.activeShare;
       final text = plugin == null
-          ? '${_story.title}\n${_story.url}'
-          : extensions.share(plugin, _story);
+          ? '${story.title}\n${story.url}'
+          : extensions.share(plugin, story);
       await SharePlus.instance.share(
-        ShareParams(text: text, subject: _story.title),
+        ShareParams(text: text, subject: story.title),
       );
     });
   }
 
   @override
   Widget build(BuildContext context) {
-    final model = ref.watch(readerProvider);
-    if (model.gone(widget.story.key)) {
-      return Screen(
-        title: '内容已撤回',
-        child: Blank(
-          '这篇内容已由来源撤回',
-          model
-                  .record('gone/${widget.story.space}', widget.story.id)
-                  ?.str('reason') ??
-              '旧正文和分享入口已停用。',
-          icon: Icons.unpublished_outlined,
-          action: widget.inline
-              ? FilledButton(onPressed: widget.close, child: const Text('返回列表'))
-              : null,
-        ),
-      );
-    }
-    return FutureBuilder<Story>(
+    return FutureBuilder<ReadingContent>(
       future: _loading,
       builder: (context, snapshot) {
+        if (snapshot.connectionState != ConnectionState.done) {
+          return const Screen(
+            title: '正在读取',
+            child: Center(child: CircularProgressIndicator()),
+          );
+        }
         if (snapshot.hasError) {
           return Screen(
             title: '暂时无法阅读',
@@ -154,14 +185,9 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
             ),
           );
         }
-        if (!snapshot.hasData) {
-          return const Screen(
-            title: '正在读取',
-            child: Center(child: CircularProgressIndicator()),
-          );
-        }
-        final story = snapshot.data!;
-        if (!_viewed) {
+        final (:story, :current) = snapshot.data!;
+        final oldCopy = story.revision != current.revision;
+        if (!_viewed && !oldCopy) {
           _viewed = true;
           WidgetsBinding.instance.addPostFrameCallback((_) {
             if (mounted) ref.read(readerProvider).viewed(story);
@@ -169,20 +195,85 @@ class _ReaderScreenState extends ConsumerState<ReaderScreen> {
         }
         return _ArticleView(
           story: story,
+          current: current,
           scroll: _scroll,
           inline: widget.inline,
           close: widget.close,
           previousRevision: _previousRevision,
-          share: _share,
+          share: () => _share(story),
         );
       },
     );
   }
 }
 
+Future<void> _openDealLink(
+  BuildContext context,
+  ReaderModel model,
+  Story story,
+  Uri target, {
+  String? explanation,
+  bool claim = false,
+}) async {
+  if (model.isSample(story) || target.host.endsWith('.example')) {
+    await openWebsite(context, target.toString(), demo: true);
+    return;
+  }
+  if (!await confirm(
+        context,
+        title: '打开外部网站？',
+        body: [?explanation, '将访问 ${target.origin}，请留意原站条款。'].join('\n\n'),
+        accept: '继续访问',
+      ) ||
+      !context.mounted) {
+    return;
+  }
+  await perform(context, () async {
+    await model.verifyDeal(story);
+    if (!context.mounted) return;
+    await openWebsite(
+      context,
+      target.toString(),
+      ask: false,
+      demo: model.isSample(story),
+      stillValid: () =>
+          !model.gone(story.key) &&
+          (!claim || story.deal.destination(model.now()) == target),
+    );
+  });
+}
+
+VoidCallback? _referenceAction(
+  BuildContext context,
+  ReaderModel model,
+  Story story,
+  String url, {
+  String? explanation,
+  bool oldCopy = false,
+}) {
+  if (!story.isDeal) {
+    return () => openWebsite(
+      context,
+      url,
+      demo: model.isSample(story),
+      explanation: explanation,
+    );
+  }
+  final claim = webUri(story.deal.data.str('claim_url'));
+  final target = webUri(url);
+  if (oldCopy || claim == null || target == null) return null;
+  Uri canonical(Uri uri) => uri.path.isEmpty
+      ? uri.replace(path: '/').removeFragment()
+      : uri.removeFragment();
+  if (canonical(claim) == canonical(target)) return null;
+  return () =>
+      _openDealLink(context, model, story, target, explanation: explanation);
+}
+
 class _ArticleView extends ConsumerWidget {
   const _ArticleView({
     required this.story,
+    required this.current,
     required this.scroll,
     required this.inline,
     required this.close,
@@ -190,6 +281,7 @@ class _ArticleView extends ConsumerWidget {
     required this.share,
   });
   final Story story;
+  final Story current;
   final ScrollController scroll;
   final bool inline;
   final VoidCallback? close;
@@ -204,6 +296,19 @@ class _ArticleView extends ConsumerWidget {
     final size = settings.decimal('fontSize', 17).clamp(14.0, 26.0);
     final height = settings.decimal('lineHeight', 1.85).clamp(1.4, 2.3);
     final isDeal = story.isDeal;
+    final oldCopy = current.revision != story.revision;
+    VoidCallback? referenceAction(String url) =>
+        _referenceAction(context, model, story, url, oldCopy: oldCopy);
+    final openOriginal = _referenceAction(
+      context,
+      model,
+      story,
+      story.url,
+      oldCopy: oldCopy,
+      explanation: story.isPrivate
+          ? '私人订阅链接可能含有个人参数，请先核对。'
+          : '由 ${story.publisher} 提供的原文入口。',
+    );
     return Scaffold(
       appBar: AppBar(
         automaticallyImplyLeading: !inline,
@@ -232,11 +337,12 @@ class _ArticleView extends ConsumerWidget {
             ),
             tooltip: model.has('saved', story.key) ? '取消收藏' : '收藏',
           ),
-          IconButton(
-            onPressed: share,
-            icon: const Icon(Icons.share_outlined),
-            tooltip: '分享',
-          ),
+          if (openOriginal != null)
+            IconButton(
+              onPressed: share,
+              icon: const Icon(Icons.share_outlined),
+              tooltip: '分享',
+            ),
           const SizedBox(width: 8),
         ],
       ),
@@ -252,6 +358,13 @@ class _ArticleView extends ConsumerWidget {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
+                      if (oldCopy) ...[
+                        HintBox(
+                          '这是第 ${story.revision} 次修订的离线旧版，当前发布的是第 ${current.revision} 次修订。',
+                          warning: true,
+                        ),
+                        const SizedBox(height: 16),
+                      ],
                       if (!design.minimal &&
                           !design.data &&
                           !story.isPrivate) ...[
@@ -321,7 +434,8 @@ class _ArticleView extends ConsumerWidget {
                       ],
                       const SizedBox(height: 20),
                       const Divider(),
-                      if (isDeal) DealPanel(story: story),
+                      if (isDeal && current.isDeal)
+                        DealPanel(story: current, oldCopy: oldCopy),
                       if (story.isEvent)
                         EventTimeline(
                           story: story,
@@ -330,6 +444,7 @@ class _ArticleView extends ConsumerWidget {
                       if (story.hasDetail && story.blocks.isNotEmpty)
                         ArticleBlocks(
                           story: story,
+                          dealLink: referenceAction,
                           fontSize: size,
                           lineHeight: height,
                         )
@@ -348,25 +463,9 @@ class _ArticleView extends ConsumerWidget {
                                   in story.references.indexed) ...[
                                 if (index > 0)
                                   const Divider(indent: 16, endIndent: 16),
-                                ListTile(
-                                  leading: const Icon(Icons.source_outlined),
-                                  title: Text(
-                                    reference.str('title').isEmpty
-                                        ? reference.str('publisher')
-                                        : reference.str('title'),
-                                  ),
-                                  subtitle: Text(
-                                    '${reference.str('publisher')} · ${localTime(reference.time('published_at'))}',
-                                  ),
-                                  trailing: const Icon(
-                                    Icons.open_in_new,
-                                    size: 18,
-                                  ),
-                                  onTap: () => openWebsite(
-                                    context,
-                                    reference.str('url'),
-                                    demo: model.isSample(story),
-                                  ),
+                                _referenceTile(
+                                  reference,
+                                  referenceAction(reference.str('url')),
                                 ),
                               ],
                             ],
@@ -390,21 +489,16 @@ class _ArticleView extends ConsumerWidget {
                                 height: 1.7,
                               ),
                             ),
-                            const SizedBox(height: 12),
-                            OutlinedButton.icon(
-                              onPressed: () => openWebsite(
-                                context,
-                                story.url,
-                                demo: model.isSample(story),
-                                explanation: story.isPrivate
-                                    ? '私人订阅链接可能含有个人参数，请先核对。'
-                                    : '由 ${story.publisher} 提供的原文入口。',
+                            if (openOriginal != null) ...[
+                              const SizedBox(height: 12),
+                              OutlinedButton.icon(
+                                onPressed: openOriginal,
+                                icon: const Icon(Icons.open_in_new),
+                                label: Text(
+                                  model.isSample(story) ? '查看示例出处' : '在浏览器打开原文',
+                                ),
                               ),
-                              icon: const Icon(Icons.open_in_new),
-                              label: Text(
-                                model.isSample(story) ? '查看示例出处' : '在浏览器打开原文',
-                              ),
-                            ),
+                            ],
                           ],
                         ),
                       ),
@@ -439,14 +533,30 @@ class _ArticleView extends ConsumerWidget {
   }
 }
 
+Widget _referenceTile(Json reference, VoidCallback? open) => ListTile(
+  leading: const Icon(Icons.source_outlined),
+  title: Text(
+    reference.str('title').isEmpty
+        ? reference.str('publisher')
+        : reference.str('title'),
+  ),
+  subtitle: Text(
+    '${reference.str('publisher')} · ${localTime(reference.time('published_at'))}',
+  ),
+  trailing: open == null ? null : const Icon(Icons.open_in_new, size: 18),
+  onTap: open,
+);
+
 class ArticleBlocks extends StatelessWidget {
   const ArticleBlocks({
     super.key,
     required this.story,
+    this.dealLink,
     required this.fontSize,
     required this.lineHeight,
   });
   final Story story;
+  final VoidCallback? Function(String url)? dealLink;
   final double fontSize;
   final double lineHeight;
 
@@ -519,7 +629,21 @@ class ArticleBlocks extends StatelessWidget {
               ),
           ],
         );
+      case 'link':
       case 'image':
+        final url = block.str('url');
+        final open = story.isDeal
+            ? dealLink?.call(url)
+            : () => openWebsite(context, url);
+        if (type == 'link') {
+          final label = text.isEmpty ? url : text;
+          return open == null
+              ? Text(label, style: body)
+              : ActionRow(Icons.link, label, open);
+        }
+        if (open == null) {
+          return Text(text.isEmpty ? '来源图片' : text, style: body);
+        }
         return Surface(
           padding: const EdgeInsets.all(20),
           child: Column(
@@ -527,19 +651,10 @@ class ArticleBlocks extends StatelessWidget {
               const Icon(Icons.image_outlined, size: 38),
               const SizedBox(height: 8),
               Text(text.isEmpty ? '来源图片' : text, textAlign: TextAlign.center),
-              if (webUri(block.str('url'), allowHttp: true) != null)
-                TextButton(
-                  onPressed: () => openWebsite(context, block.str('url')),
-                  child: const Text('按隐私设置打开图片'),
-                ),
+              if (webUri(url, allowHttp: true) != null)
+                TextButton(onPressed: open, child: const Text('按隐私设置打开图片')),
             ],
           ),
-        );
-      case 'link':
-        return ActionRow(
-          Icons.link,
-          text.isEmpty ? block.str('url') : text,
-          () => openWebsite(context, block.str('url')),
         );
       case 'divider':
         return const Divider();
@@ -649,16 +764,18 @@ class EventTimeline extends StatelessWidget {
 }
 
 class DealPanel extends ConsumerWidget {
-  const DealPanel({super.key, required this.story});
+  const DealPanel({super.key, required this.story, this.oldCopy = false});
   final Story story;
+  final bool oldCopy;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final model = ref.watch(readerProvider);
+    if (model.gone(story.key)) return const SizedBox.shrink();
     final deal = story.deal;
     final now = model.now();
     final status = deal.status(now);
-    final destination = deal.destination(now);
+    final destination = oldCopy ? null : deal.destination(now);
     final claimed = model.has('claims', story.key);
     final following = model.has('following', story.key);
     final reminder = model.has('reminders', story.key);
@@ -721,19 +838,21 @@ class DealPanel extends ConsumerWidget {
                     endpoint: model.config.feedback,
                   ).record('deal_click');
                   if (!context.mounted) return;
-                  await openWebsite(
+                  await _openDealLink(
                     context,
-                    destination.toString(),
-                    demo: model.isSample(story),
-                    stillValid: () =>
-                        story.deal.destination(model.now()) != null,
+                    model,
+                    story,
+                    destination,
+                    claim: true,
                     explanation:
                         '由 ${story.publisher} 提供。${deal.payment}，${deal.renewal}。潮迹不代领、不代付，也不保证第三方资格。',
                   );
                 },
           icon: const Icon(Icons.open_in_new),
           label: Text(
-            model.isSample(story)
+            oldCopy && status == '已核实'
+                ? '请打开当前版本核实领取条件'
+                : model.isSample(story)
                 ? '查看示例领取入口'
                 : status == '已核实'
                 ? '核对条件并前往'

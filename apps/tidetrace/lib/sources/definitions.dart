@@ -418,6 +418,12 @@ final class SourceStory {
 final class SourcePage {
   SourcePage._(this.stories, this.nextCursor);
 
+  static const maxCursorLength = 1024;
+  static bool validCursor(Object? value) =>
+      value is String &&
+      value.length <= maxCursorLength &&
+      value.trim().isNotEmpty;
+
   final List<SourceStory> stories;
   final String? nextCursor;
 
